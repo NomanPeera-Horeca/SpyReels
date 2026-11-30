@@ -474,39 +474,48 @@
 
 .chipEditRow {
   display: flex;
-  align-items: center;
+  /* Long values wrap (Figma 1903:301, approved 2026-11-30): keep the trash at the top. */
+  align-items: flex-start;
   justify-content: space-between;
   gap: var(--sr-space-2);
   min-width: 0;
 }
 
+/*
+ * The chip hugs short text and, once it reaches the row width, grows DOWN
+ * (wraps) instead of sideways. A hidden copy of the text (chipSizer) sets the
+ * size; the textarea sits on top of it in the same grid cell.
+ */
 .chipField {
   display: inline-grid;
-  /* One column that may shrink below the text width: a long value scrolls
-     inside the chip instead of pushing past the card (which made the whole
-     column scroll sideways and cut off the titles). */
   grid-template-columns: minmax(0, 1fr);
-  overflow: hidden;
   flex: 0 1 auto;
   max-width: calc(100% - 44px - var(--sr-space-2));
   min-width: 4rem;
+  margin-top: 3px;
   padding: calc(var(--sr-space-3) / 2) var(--sr-space-3);
   border: var(--sr-shape-border-default-width) solid transparent;
-  border-radius: var(--sr-radius-full);
+  /* Pill on one line, softly rounded when it wraps. */
+  border-radius: 20px;
   background: var(--sr-color-surface-hover);
   cursor: text;
 }
 
-.chipSizer {
+.chipSizer,
+.chipInput {
   grid-area: 1 / 1;
   min-width: 0;
-  overflow: hidden;
-  visibility: hidden;
-  white-space: pre;
+  margin: 0;
   font: inherit;
   font-size: var(--sr-type-product-body-large-size);
   font-weight: var(--sr-font-weight-medium);
   line-height: var(--sr-type-product-body-large-line);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.chipSizer {
+  visibility: hidden;
 }
 
 .chipField:focus-within {
@@ -515,18 +524,15 @@
 }
 
 .chipInput {
-  grid-area: 1 / 1;
   width: 100%;
-  min-width: 0;
+  height: 100%;
   padding: 0;
   border: 0;
   outline: none;
+  overflow: hidden;
+  resize: none;
   background: transparent;
   color: var(--sr-color-text-primary);
-  font: inherit;
-  font-size: var(--sr-type-product-body-large-size);
-  font-weight: var(--sr-font-weight-medium);
-  line-height: var(--sr-type-product-body-large-line);
 }
 
 .chipInput:disabled {
