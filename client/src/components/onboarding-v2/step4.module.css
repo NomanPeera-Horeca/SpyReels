@@ -474,32 +474,48 @@
 
 .chipEditRow {
   display: flex;
-  align-items: center;
+  /* Long values wrap (Figma 1903:301, approved 2026-11-30): keep the trash at the top. */
+  align-items: flex-start;
   justify-content: space-between;
   gap: var(--sr-space-2);
   min-width: 0;
 }
 
+/*
+ * The chip hugs short text and, once it reaches the row width, grows DOWN
+ * (wraps) instead of sideways. A hidden copy of the text (chipSizer) sets the
+ * size; the textarea sits on top of it in the same grid cell.
+ */
 .chipField {
   display: inline-grid;
+  grid-template-columns: minmax(0, 1fr);
   flex: 0 1 auto;
   max-width: calc(100% - 44px - var(--sr-space-2));
   min-width: 4rem;
+  margin-top: 3px;
   padding: calc(var(--sr-space-3) / 2) var(--sr-space-3);
   border: var(--sr-shape-border-default-width) solid transparent;
-  border-radius: var(--sr-radius-full);
+  /* Pill on one line, softly rounded when it wraps. */
+  border-radius: 20px;
   background: var(--sr-color-surface-hover);
   cursor: text;
 }
 
-.chipSizer {
+.chipSizer,
+.chipInput {
   grid-area: 1 / 1;
-  visibility: hidden;
-  white-space: pre;
+  min-width: 0;
+  margin: 0;
   font: inherit;
   font-size: var(--sr-type-product-body-large-size);
   font-weight: var(--sr-font-weight-medium);
   line-height: var(--sr-type-product-body-large-line);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.chipSizer {
+  visibility: hidden;
 }
 
 .chipField:focus-within {
@@ -508,18 +524,15 @@
 }
 
 .chipInput {
-  grid-area: 1 / 1;
   width: 100%;
-  min-width: 0;
+  height: 100%;
   padding: 0;
   border: 0;
   outline: none;
+  overflow: hidden;
+  resize: none;
   background: transparent;
   color: var(--sr-color-text-primary);
-  font: inherit;
-  font-size: var(--sr-type-product-body-large-size);
-  font-weight: var(--sr-font-weight-medium);
-  line-height: var(--sr-type-product-body-large-line);
 }
 
 .chipInput:disabled {

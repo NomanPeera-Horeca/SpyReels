@@ -288,7 +288,12 @@ function TrashAction({ onClick, label, disabled }: { onClick: () => void; label:
 
 /* ---------- inline chip group (Goals 1676:428 / 1676:468, Audience 1676:537) ---------- */
 
-/** Grey edit chip that hugs its text. The row pins the trash to the far end. */
+/**
+ * Grey edit chip that hugs its text and wraps when it reaches the row width
+ * (grows down, never sideways: Figma 1903:301, approved 2026-11-30). The row
+ * pins the trash to the far end. One line of text: Enter saves the group and
+ * pasted line breaks become spaces.
+ */
 function ChipField({
   label,
   value,
@@ -306,12 +311,23 @@ function ChipField({
   autoFocus?: boolean;
   onChange: (value: string) => void;
 }) {
+  const ref = useRef<HTMLTextAreaElement>(null);
+  // Caret at the end when the chip opens (a textarea would put it at the start).
+  useEffect(() => {
+    const el = ref.current;
+    if (autoFocus && el) el.setSelectionRange(el.value.length, el.value.length);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   return (
     <label className={styles.chipField}>
       <span className={styles.chipSizer} aria-hidden>
-        {value.length > 0 ? value : "\u00a0"}
+        {value.length > 0 ? `${value} ` : placeholder || "\u00a0"}
       </span>
-      <input
+      <textarea
+        ref={ref}
+        rows={1}
+        // A textarea is ~20 characters wide by default; cols=1 lets short chips hug their text.
+        cols={1}
         className={styles.chipInput}
         aria-label={label}
         placeholder={placeholder}
@@ -319,7 +335,13 @@ function ChipField({
         maxLength={maxLength}
         disabled={disabled}
         autoFocus={autoFocus}
-        onChange={e => onChange(e.target.value)}
+        onChange={e => onChange(e.target.value.replace(/\s*\n+\s*/g, " "))}
+        onKeyDown={e => {
+          if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
+            e.preventDefault();
+            e.currentTarget.form?.requestSubmit();
+          }
+        }}
       />
     </label>
   );
