@@ -482,6 +482,11 @@
 
 .chipField {
   display: inline-grid;
+  /* One column that may shrink below the text width: a long value scrolls
+     inside the chip instead of pushing past the card (which made the whole
+     column scroll sideways and cut off the titles). */
+  grid-template-columns: minmax(0, 1fr);
+  overflow: hidden;
   flex: 0 1 auto;
   max-width: calc(100% - 44px - var(--sr-space-2));
   min-width: 4rem;
@@ -494,6 +499,8 @@
 
 .chipSizer {
   grid-area: 1 / 1;
+  min-width: 0;
+  overflow: hidden;
   visibility: hidden;
   white-space: pre;
   font: inherit;
