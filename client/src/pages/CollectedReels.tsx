@@ -4,7 +4,6 @@ import type { inferRouterOutputs } from "@trpc/server";
 import { toast } from "sonner";
 import { trpc } from "@/lib/trpc";
 import type { AppRouter } from "../../../server/routers";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
@@ -20,23 +19,14 @@ import {
   Heart,
   MessageCircle,
   TrendingUp,
-  Clock,
   Film,
-  ChevronDown,
-  ChevronUp,
   Loader2,
   Trash2,
   Plus,
   RefreshCw,
   Send,
-  AlertCircle,
   Link2,
   Calendar,
-  Grid3X3,
-  List,
-  Instagram,
-  Music2,
-  Youtube,
   Bookmark,
   BookmarkCheck,
   FileText,
@@ -57,10 +47,7 @@ import { buildRemakeIntentMedia } from "@/lib/remakeIntent";
 import { UpgradePrompt } from "@/components/UpgradePrompt";
 import {
   InlineWorkflow,
-  formatNumber,
-  formatPostedTime,
 } from "@/components/InlineWorkflow";
-import { ReelGridThumbnail } from "@/components/ReelGridThumbnail";
 import { DashboardReelGridMedia } from "@/components/DashboardReelGridMedia";
 import { YouTubeInlineEmbed } from "@/components/YouTubeInlineEmbed";
 import { ResultCard, ResultCardSkeleton, resultCardGridClass } from "@/design-system/ResultCard";
@@ -79,9 +66,7 @@ import {
   REEL_LIBRARY_VISIBLE_STEP,
 } from "@/lib/reelLibraryPagination";
 import { GridReelWorkflowDialog } from "@/components/GridReelWorkflowDialog";
-import { ReelActionButtons } from "@/components/ReelActionButtons";
 import { BrandCoachBadge } from "@/components/BrandCoachBadge";
-import { useBrandCoachBatchPrefetched } from "@/hooks/useBrandCoachBatchPrefetched";
 
 type CollectedRow = inferRouterOutputs<AppRouter>["collected"]["list"][number];
 type ViewMode = "list" | "grid";
@@ -119,7 +104,6 @@ const SORT_OPTIONS = [
 
 const RECREATE_BATCH_STALE_MS = 300_000;
 const RECREATE_BATCH_POLL_MS = 5_000;
-const VIEW_MODE_STORAGE_KEY = "reels-dashboard:viewMode";
 
 const COLLECTED_PLATFORM_BADGE: Record<"instagram" | "tiktok" | "youtube", string> = {
   instagram: "Reels",
@@ -133,37 +117,6 @@ function collectedPlatform(
   const platform = (reel.platform || "instagram").toLowerCase();
   if (platform === "tiktok" || platform === "youtube") return platform;
   return "instagram";
-}
-
-/** Match Creator Radar / research: Lucide platform mark + short label. */
-function SourcePlatformBadge({ reel }: { reel: CollectedRow }) {
-  const platform = collectedPlatform(reel);
-  const icon =
-    platform === "instagram" ? (
-      <Instagram className="h-3 w-3" aria-hidden />
-    ) : platform === "tiktok" ? (
-      <Music2 className="h-3 w-3" aria-hidden />
-    ) : (
-      <Youtube className="h-3 w-3" aria-hidden />
-    );
-
-  const label =
-    platform === "tiktok"
-      ? "TikTok"
-      : platform === "youtube"
-        ? "YouTube"
-        : reel.source === "telegram"
-          ? "TG"
-          : reel.source === "extension"
-            ? "EXT"
-            : "IG";
-
-  return (
-    <span className="inline-flex items-center gap-0.5">
-      {icon}
-      <span>{label}</span>
-    </span>
-  );
 }
 
 function collectedRowToLibraryRemakeSource(
@@ -228,34 +181,10 @@ export function CollectedLibrary({ embed }: { embed?: LibraryEmbed }) {
     onError: (err) => toast.error(err.message),
   });
 
-  const [viewMode, setViewMode] = useState<ViewMode>(() => {
-    if (embed || typeof window === "undefined") return "grid";
-    try {
-      const stored = window.localStorage.getItem(VIEW_MODE_STORAGE_KEY);
-      if (stored === "list" || stored === "grid") return stored;
-    } catch {
-      /* ignore */
-    }
-    return "grid";
-  });
+  /** Results always show as Grid (List view removed, Figma page 18, approved 2026-12-01). */
+  const [viewMode] = useState<ViewMode>("grid");
 
-  const setViewModeTracked = useCallback(
-    (next: ViewMode) => {
-      setViewMode((prev) => {
-        if (prev === next) return prev;
-        posthog?.capture("view_toggled", { mode: next, page: "collected_reels" });
-        try {
-          window.localStorage.setItem(VIEW_MODE_STORAGE_KEY, next);
-        } catch {
-          /* ignore */
-        }
-        return next;
-      });
-    },
-    [posthog]
-  );
-
-  const [expandedCollectedId, setExpandedCollectedId] = useState<number | null>(null);
+  const [, setExpandedCollectedId] = useState<number | null>(null);
   const [gridModalCollectedId, setGridModalCollectedId] = useState<number | null>(null);
   /** Freeze-safe: only one grid tile mounts an inline player at a time. */
   const [inlinePlayingId, setInlinePlayingId] = useState<number | null>(null);
@@ -576,7 +505,6 @@ export function CollectedLibrary({ embed }: { embed?: LibraryEmbed }) {
 
   const recreateMap = recreateBatchQuery.data || {};
 
-  const brandCoachBatch = useBrandCoachBatchPrefetched({ reelIds: mappedReelIds });
 
   const libraryRemakeOnStageChange = useCallback(
     (
@@ -678,230 +606,6 @@ export function CollectedLibrary({ embed }: { embed?: LibraryEmbed }) {
         >
           <Trash2 className="h-4 w-4" />
         </button>
-      </div>
-    );
-  }
-
-  function renderCollectedActions(
-    reel: CollectedRow,
-    opts: {
-      mappedReelId: number | null;
-      compact?: boolean;
-      hideExternal?: boolean;
-      gridTile?: boolean;
-    }
-  ) {
-    const { mappedReelId, compact = false, hideExternal = false, gridTile = false } = opts;
-    const engagementRate = getEngagementRate(reel);
-    const isPending = reel.status === "pending";
-    const isFailed = reel.status === "failed";
-    const isReady = reel.status === "ready";
-
-    if (isPending) {
-      if (gridTile) {
-        return (
-          <div className="w-full" onClick={(e) => e.stopPropagation()}>
-            <Button variant="outline" size="sm" className="min-h-10 w-full justify-center text-xs" disabled>
-              <Loader2 className="mr-1 h-3 w-3 animate-spin" /> Fetching...
-            </Button>
-          </div>
-        );
-      }
-      return (
-        <div className="flex shrink-0 flex-wrap items-center justify-end gap-0.5" onClick={(e) => e.stopPropagation()}>
-          <Button variant="outline" size="sm" className="h-7 text-xs" disabled>
-            <Loader2 className="mr-1 h-3 w-3 animate-spin" /> Fetching...
-          </Button>
-          <Button
-            variant="ghost"
-            size="sm"
-            className="h-7 w-7 p-0 text-destructive hover:text-destructive"
-            onClick={() => deleteMutation.mutate({ id: reel.id })}
-            disabled={deleteMutation.isPending}
-            title="Remove"
-          >
-            <Trash2 className="h-3.5 w-3.5" />
-          </Button>
-        </div>
-      );
-    }
-
-    if (isFailed) {
-      if (gridTile) {
-        return (
-          <div className="w-full" onClick={(e) => e.stopPropagation()}>
-            <Button
-              variant="outline"
-              size="sm"
-              className="min-h-10 w-full justify-center text-xs"
-              onClick={() => retryMutation.mutate({ id: reel.id })}
-              disabled={retryMutation.isPending}
-            >
-              <RefreshCw className="h-3 w-3 sm:mr-1" /> Retry
-            </Button>
-          </div>
-        );
-      }
-      return (
-        <div className="flex shrink-0 flex-wrap items-center justify-end gap-0.5" onClick={(e) => e.stopPropagation()}>
-          <Button
-            variant="outline"
-            size="sm"
-            className="h-7 text-xs"
-            onClick={() => retryMutation.mutate({ id: reel.id })}
-            disabled={retryMutation.isPending}
-          >
-            <RefreshCw className="h-3 w-3 sm:mr-1" />{" "}
-            <span className="hidden sm:inline">Retry</span>
-          </Button>
-          <Button
-            variant="ghost"
-            size="sm"
-            className="h-7 w-7 p-0 text-destructive hover:text-destructive"
-            onClick={() => deleteMutation.mutate({ id: reel.id })}
-            disabled={deleteMutation.isPending}
-          >
-            <Trash2 className="h-3.5 w-3.5" />
-          </Button>
-        </div>
-      );
-    }
-
-    if (!isReady) return null;
-
-    const hasTranscription = reel.transcriptionStatus === "completed" && mappedReelId != null && mappedReelId > 0;
-    const isNoSpeech = !!(reel.transcriptionStatus === "completed" && reel.transcriptionIsNoSpeech);
-    const txProcessingLocal = pendingCollectedTranscribe.has(reel.id);
-    const isProcessing =
-      reel.transcriptionStatus === "processing" || txProcessingLocal;
-    const transcriptionFailed =
-      reel.transcriptionStatus === "failed" && !txProcessingLocal;
-
-    const isTxQueued =
-      isProcessing &&
-      (reel.transcriptionStatus !== "processing" ||
-        reel.transcriptionStartedAt == null);
-
-    const recreateSt =
-      mappedReelId != null
-        ? reelRecreateState(
-            recreateMap[mappedReelId as keyof typeof recreateMap] as
-              | RecreateBatchEntry
-              | undefined
-          )
-        : "none";
-
-    const transcriptionShape =
-      hasTranscription && !isNoSpeech
-        ? { status: "completed" as const, transcript: "word ".repeat(8).trimEnd(), segments: [] as const }
-        : null;
-    const listRemakeHint = mergeRemakeability(transcriptionShape, reel as ReelClassificationLike);
-    const idleNotRemakeable =
-      listRemakeHint.notRemakeable && hasTranscription && !isNoSpeech && recreateSt === "none";
-
-    const librarySource = collectedRowToLibraryRemakeSource(reel, mappedReelId);
-    const hookState = getRemakeState(libraryRemakeKey(librarySource));
-    const isProcessingForStrip =
-      isProcessing || hookState?.stage === "transcribing";
-    const batchEntry =
-      mappedReelId != null
-        ? (recreateMap[mappedReelId as keyof typeof recreateMap] as RecreateBatchEntry | undefined)
-        : undefined;
-    const alreadyTranscribed = mappedReelId != null && hasTranscription && !isNoSpeech;
-    const resolvedOpenReelId = mappedReelId ?? hookState.reelId ?? null;
-    const remakeMedia = buildRemakeIntentMedia({
-      thumbnailUrl: reel.thumbnailUrl,
-      videoUrl: reel.videoUrl,
-      shortcode: reel.shortcode,
-      reelId: mappedReelId,
-      platform: collectedPlatform(reel),
-      reelUrl: reel.reelUrl,
-      duration: reel.duration,
-    });
-    const oneClickRemake = buildLibraryOneClickRemake({
-      openScriptReelId: resolvedOpenReelId,
-      isNoSpeech,
-      alreadyTranscribed,
-      idleNotRemakeable,
-      classificationReason: reel.classificationReason ?? undefined,
-      classification: reelClassificationFromRow(reel),
-      batchRecreateSt: recreateSt,
-      batchEntry,
-      hookState,
-      librarySource,
-      media: remakeMedia,
-      startRemake,
-      retryRemake,
-      startInspirationSave,
-      openRemakeWorkspace,
-    });
-
-    const actionReelId = mappedReelId ?? reel.id;
-    const hasIg = !!(reel.reelUrl ?? "").trim();
-
-    return (
-      <div
-        className={
-          gridTile
-            ? "w-full"
-            : "flex shrink-0 flex-wrap items-center justify-end gap-0.5 sm:gap-1"
-        }
-        onClick={(e) => e.stopPropagation()}
-      >
-        {!gridTile ? (
-          <Button
-            variant="outline"
-            size="sm"
-            className="h-7 shrink-0 text-xs"
-            onClick={(e) => {
-              e.stopPropagation();
-              retryMutation.mutate({ id: reel.id });
-            }}
-            disabled={retryMutation.isPending}
-          >
-            {retryMutation.isPending ? (
-              <Loader2 className="h-3 w-3 sm:mr-1 animate-spin" />
-            ) : (
-              <RefreshCw className="h-3 w-3 sm:mr-1" />
-            )}
-            <span className="hidden sm:inline">Refresh</span>
-          </Button>
-        ) : null}
-
-        <ReelActionButtons
-          collectionMode={!gridTile}
-          source={{ source: "user_job", reelId: actionReelId, jobId: 0 }}
-          reelId={actionReelId}
-          reelUrl={hasIg ? reel.reelUrl! : "https://www.instagram.com/"}
-          isSaved={isCollectedSaved(reel)}
-          hasTranscription={hasTranscription}
-          isProcessing={isProcessingForStrip}
-          isFailed={transcriptionFailed}
-          recreateState={recreateSt}
-          isQueued={isTxQueued}
-          isNoSpeech={isNoSpeech}
-          oneClickRemake={oneClickRemake}
-          compact={compact || gridTile}
-          hideBookmark={gridTile}
-          hideExternalLink={hideExternal || !hasIg}
-          onToggleSave={() => {
-            if (reel.status !== "ready") return;
-            toggleCollectedSave.mutate({ collectedReelId: reel.id });
-          }}
-          saveBusy={toggleCollectedSave.isPending}
-          onTranscribe={() => {}}
-          onExpand={() => {
-            if (mappedReelId == null || isNoSpeech) return;
-            if (viewModeRef.current === "grid") setGridModalCollectedId(reel.id);
-            else setExpandedCollectedId(reel.id);
-          }}
-          onMakeVersion={() => {}}
-          onOpenMyScript={() => {}}
-          onRemoveFromCollection={
-            gridTile ? undefined : () => deleteMutation.mutate({ id: reel.id })
-          }
-          removeFromCollectionBusy={gridTile ? undefined : deleteMutation.isPending}
-        />
       </div>
     );
   }
@@ -1211,26 +915,6 @@ export function CollectedLibrary({ embed }: { embed?: LibraryEmbed }) {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <div className="flex items-center gap-0.5 rounded-md border border-border/50 bg-muted/30 p-0.5">
-            <Button
-              type="button"
-              size="sm"
-              variant={viewMode === "list" ? "default" : "ghost"}
-              className="min-h-9 px-3 text-xs"
-              onClick={() => setViewModeTracked("list")}
-            >
-              <List className="mr-1 h-3.5 w-3.5" /> List
-            </Button>
-            <Button
-              type="button"
-              size="sm"
-              variant={viewMode === "grid" ? "default" : "ghost"}
-              className="min-h-9 px-3 text-xs"
-              onClick={() => setViewModeTracked("grid")}
-            >
-              <Grid3X3 className="mr-1 h-3.5 w-3.5" /> Grid
-            </Button>
-          </div>
 
           {collectedRows.length > 0 && (
             <Button
@@ -1408,188 +1092,6 @@ export function CollectedLibrary({ embed }: { embed?: LibraryEmbed }) {
         </p>
       )}
 
-      {sortedReels.length > 0 && viewMode === "list" && (
-        <div key="list" className="space-y-1">
-          {displayedReels.map((reel, index) => {
-            const effectiveViews = getEffectiveViews(reel);
-            const engagementRate = getEngagementRate(reel);
-            const mappedReelId = reel.transcriptionReelId ?? null;
-            const isExpanded = expandedCollectedId === reel.id;
-            const isPending = reel.status === "pending";
-            const isFailed = reel.status === "failed";
-            const isReady = reel.status === "ready";
-
-            const hasTranscription =
-              reel.transcriptionStatus === "completed" &&
-              mappedReelId != null &&
-              mappedReelId > 0;
-            const isNoSpeech = !!(reel.transcriptionStatus === "completed" && reel.transcriptionIsNoSpeech);
-
-            const isTranscriptionProcessing =
-              reel.transcriptionStatus === "processing" || pendingCollectedTranscribe.has(reel.id);
-
-            const isTranscriptionFailed =
-              reel.transcriptionStatus === "failed" && !pendingCollectedTranscribe.has(reel.id);
-
-            return (
-              <div key={reel.id} className="overflow-hidden rounded-lg border border-border/30">
-                <div
-                  className={`flex cursor-pointer items-center gap-2 bg-card/50 p-2 transition-colors hover:bg-card sm:gap-3 sm:p-3 ${
-                    isExpanded ? "border-b border-border/30 bg-card" : ""
-                  } ${isPending || isFailed ? "cursor-default opacity-95" : ""}`}
-                  onClick={() =>
-                    !isPending && !isFailed && isReady && setExpandedCollectedId(isExpanded ? null : reel.id)
-                  }
-                >
-                  <span className="hidden w-5 shrink-0 text-right font-mono text-sm text-muted-foreground sm:block sm:w-6">
-                    {index + 1}
-                  </span>
-
-                  <div className="relative h-18 w-14 shrink-0 overflow-hidden rounded-md bg-muted">
-                    {(reel.thumbnailUrl ?? "").trim() ? (
-                      <>
-                        <ReelGridThumbnail
-                          className="relative h-full w-full"
-                          thumbnailUrl={reel.thumbnailUrl}
-                          width={56}
-                          height={72}
-                        />
-                        <span className="pointer-events-none absolute left-0.5 top-0.5 rounded bg-black/70 px-0.5 text-[8px] text-white">
-                          <SourcePlatformBadge reel={reel} />
-                        </span>
-                        {reel.duration ? (
-                          <span className="pointer-events-none absolute bottom-0.5 right-0.5 rounded bg-black/70 px-1 font-mono text-[9px] text-white">
-                            {Math.floor(reel.duration / 60)}:
-                            {(Math.floor(reel.duration % 60)).toString().padStart(2, "0")}
-                          </span>
-                        ) : null}
-                      </>
-                    ) : (
-                      <div className="relative flex h-full w-full flex-col items-center justify-center gap-1">
-                        <span className="pointer-events-none absolute left-0.5 top-0.5 rounded bg-black/70 px-0.5 text-[8px] text-white">
-                          <SourcePlatformBadge reel={reel} />
-                        </span>
-                        {isPending ? (
-                          <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" />
-                        ) : isFailed ? (
-                          <AlertCircle className="h-4 w-4 text-destructive" />
-                        ) : (
-                          <Film className="h-4 w-4 text-muted-foreground" />
-                        )}
-                      </div>
-                    )}
-                  </div>
-
-                  <div className="min-w-0 flex-1">
-                    {isPending && (
-                      <div className="flex items-center gap-2 text-sm text-muted-foreground">
-                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                        <span>{reel.errorMessage || "Fetching reel from Instagram…"}</span>
-                      </div>
-                    )}
-                    {isFailed && (
-                      <div className="flex items-center gap-2 text-sm text-destructive">
-                        <AlertCircle className="h-3.5 w-3.5" />
-                        <span>{reel.errorMessage || "Failed to fetch reel data"}</span>
-                      </div>
-                    )}
-                    {isReady && (
-                      <>
-                        <div className="mb-0.5 flex flex-wrap items-center gap-2">
-                          {reel.ownerUsername && (
-                            <span className="text-xs font-medium text-primary">@{reel.ownerUsername}</span>
-                          )}
-                          {hasTranscription && !isNoSpeech && (
-                            <Badge variant="secondary" className="h-5 text-[10px]">
-                              Transcribed
-                            </Badge>
-                          )}
-                          {hasTranscription && isNoSpeech && (
-                            <span className="rounded-full bg-muted px-1.5 py-0.5 text-[9px] font-medium text-muted-foreground">
-                              No voice
-                            </span>
-                          )}
-                          {isTranscriptionProcessing && (
-                            <span className="animate-pulse rounded-full bg-amber-500/20 px-1.5 py-0.5 text-[9px] font-medium text-amber-400">
-                              Processing
-                            </span>
-                          )}
-                          {isTranscriptionFailed && (
-                            <span className="rounded-full bg-red-500/20 px-1.5 py-0.5 text-[9px] font-medium text-red-400">
-                              Failed
-                            </span>
-                          )}
-                        </div>
-                        <p className="line-clamp-2 text-sm leading-snug text-foreground">
-                          {reel.caption || <span className="italic text-muted-foreground">No caption</span>}
-                        </p>
-                        <div className="mt-1.5 flex flex-wrap items-center gap-3 text-xs text-muted-foreground">
-                          {effectiveViews > 0 && (
-                            <span className="flex items-center gap-1">
-                              <Eye className="h-3 w-3" /> {formatNumber(effectiveViews)}
-                            </span>
-                          )}
-                          <span className="flex items-center gap-1">
-                            <Heart className="h-3 w-3" /> {formatNumber(reel.likeCount || 0)}
-                          </span>
-                          <span className="flex items-center gap-1">
-                            <MessageCircle className="h-3 w-3" /> {formatNumber(reel.commentCount || 0)}
-                          </span>
-                          {engagementRate != null && engagementRate > 0 && (
-                            <span className="flex items-center gap-1 font-medium text-emerald-400">
-                              <TrendingUp className="h-3 w-3" /> {engagementRate.toFixed(2)}%
-                            </span>
-                          )}
-                          {reel.postedAt && (
-                            <span className="flex items-center gap-1 text-muted-foreground">
-                              <Clock className="h-3 w-3" /> {formatPostedTime(reel.postedAt, userTimezone)}
-                            </span>
-                          )}
-                        </div>
-                      </>
-                    )}
-                  </div>
-
-                  <div className="flex shrink-0 items-center gap-0.5 sm:gap-1">
-                    {renderCollectedActions(reel, { mappedReelId })}
-                    {isReady && (
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        className="h-8 w-8 p-0 text-muted-foreground"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          setExpandedCollectedId(isExpanded ? null : reel.id);
-                        }}
-                      >
-                        {isExpanded ? <ChevronUp className="h-3.5 w-3.5" /> : <ChevronDown className="h-3.5 w-3.5" />}
-                      </Button>
-                    )}
-                  </div>
-                </div>
-
-                {isExpanded && mappedReelId != null && (
-                  <CollectedReelWorkflow
-                    collectedReelId={reel.id}
-                    reelId={mappedReelId}
-                    handle={reel.ownerUsername || "unknown"}
-                    userTimezone={userTimezone}
-                    postedAt={reel.postedAt || new Date()}
-                    reelClassification={reel}
-                    recreateEntrySignal={
-                      recreatePulse?.reelId === mappedReelId
-                        ? { nonce: recreatePulse.nonce, openScriptId: recreatePulse.openScriptId }
-                        : undefined
-                    }
-                  />
-                )}
-
-                {isExpanded && !mappedReelId && isReady && renderExpandedTranscribeOnly(reel)}
-              </div>
-            );
-          })}
-        </div>
-      )}
 
       {sortedReels.length > 0 && viewMode === "grid" && (
         <div

@@ -2,7 +2,6 @@ import { useState, useMemo, useCallback, useEffect, useRef } from "react";
 import { SidebarV2PageLink } from "@/components/SidebarV2PageLink";
 import { Inbox } from "lucide-react";
 import { platformFromReelUrl } from "@/lib/reelUrlPlatform";
-import { usePostHog } from "@posthog/react";
 import type { inferRouterOutputs } from "@trpc/server";
 import { useLocation } from "wouter";
 import { toast } from "sonner";
@@ -19,17 +18,8 @@ import {
 } from "@/components/ui/select";
 import {
   Bookmark,
-  Eye,
-  Heart,
-  MessageCircle,
-  TrendingUp,
-  Clock,
-  ChevronDown,
-  ChevronUp,
   Loader2,
   Zap,
-  Grid3X3,
-  List,
   FileText,
 } from "lucide-react";
 import { mergeRemakeability } from "@/lib/remakeability";
@@ -45,14 +35,10 @@ import {
 } from "@/lib/oneClickRemakeAction";
 import { buildRemakeIntentMedia } from "@/lib/remakeIntent";
 import { UpgradePrompt } from "@/components/UpgradePrompt";
-import { BrandCoachBadge } from "@/components/BrandCoachBadge";
-import { useBrandCoachBatchPrefetched } from "@/hooks/useBrandCoachBatchPrefetched";
 import {
   InlineWorkflow,
   formatNumber,
-  formatPostedTime,
 } from "@/components/InlineWorkflow";
-import { ReelGridThumbnail } from "@/components/ReelGridThumbnail";
 import {
   REEL_LIBRARY_INITIAL_VISIBLE,
   REEL_LIBRARY_VISIBLE_STEP,
@@ -65,10 +51,6 @@ import {
   quietRemakeStatusFromState,
 } from "@/components/QuietWorkspaceReelChrome";
 import { useOpenCreatorInApp } from "@/hooks/useOpenCreatorInApp";
-import {
-  ReelActionButtons,
-  type ReelActionSource,
-} from "@/components/ReelActionButtons";
 
 type SavedItem = inferRouterOutputs<AppRouter>["saved"]["list"][number];
 
@@ -151,7 +133,6 @@ function savedItemToLibraryRemakeSource(item: SavedItem): LibraryRemakeSource | 
 
 const RECREATE_BATCH_STALE_MS = 300_000;
 const RECREATE_BATCH_POLL_MS = 5_000;
-const VIEW_MODE_STORAGE_KEY = "reels-dashboard:viewMode";
 
 export default function SavedReels() {
   return <SavedLibrary />;
@@ -159,7 +140,6 @@ export default function SavedReels() {
 
 /** The Saved library. With `embed`, only its cards and dialogs (combined Saved page). */
 export function SavedLibrary({ embed }: { embed?: LibraryEmbed }) {
-  const posthog = usePostHog();
   const [, setLocation] = useLocation();
   const utils = trpc.useUtils();
   const transcribeGate = useUsageGate("transcribeCount");
@@ -176,34 +156,10 @@ export function SavedLibrary({ embed }: { embed?: LibraryEmbed }) {
   const savedReelsRef = useRef(savedReels);
   savedReelsRef.current = savedReels;
 
-  const [viewMode, setViewMode] = useState<ViewMode>(() => {
-    if (embed || typeof window === "undefined") return "grid";
-    try {
-      const stored = window.localStorage.getItem(VIEW_MODE_STORAGE_KEY);
-      if (stored === "list" || stored === "grid") return stored;
-    } catch {
-      /* ignore */
-    }
-    return "grid";
-  });
+  /** Results always show as Grid (List view removed, Figma page 18, approved 2026-12-01). */
+  const [viewMode] = useState<ViewMode>("grid");
 
-  const setViewModeTracked = useCallback(
-    (next: ViewMode) => {
-      setViewMode((prev) => {
-        if (prev === next) return prev;
-        posthog?.capture("view_toggled", { mode: next, page: "saved_reels" });
-        try {
-          window.localStorage.setItem(VIEW_MODE_STORAGE_KEY, next);
-        } catch {
-          /* ignore */
-        }
-        return next;
-      });
-    },
-    [posthog]
-  );
-
-  const [expandedSavedId, setExpandedSavedId] = useState<number | null>(null);
+  const [, setExpandedSavedId] = useState<number | null>(null);
   const [gridModalSavedId, setGridModalSavedId] = useState<number | null>(null);
   /** Freeze-safe: only one grid tile mounts an inline player at a time. */
   const [inlinePlayingId, setInlinePlayingId] = useState<number | null>(null);
@@ -503,21 +459,6 @@ export function SavedLibrary({ embed }: { embed?: LibraryEmbed }) {
     [displayedReels]
   );
 
-  const brandCoachBatch = useBrandCoachBatchPrefetched({
-    reelIds: visibleScrapedReelIds,
-    featuredReelIds: visibleFeaturedReelIds,
-  });
-
-  const brandCoachPrefetchedScore = useCallback(
-    (item: SavedItem): ReturnType<typeof brandCoachBatch.prefetchedForReel> => {
-      if (item.source === "featured" && item.featuredReelId != null) {
-        return brandCoachBatch.prefetchedForFeatured(item.featuredReelId);
-      }
-      return brandCoachBatch.prefetchedForReel(item.reel.id);
-    },
-    [brandCoachBatch.prefetchedForFeatured, brandCoachBatch.prefetchedForReel]
-  );
-
   const recreateScrapedQuery = trpc.recreate.checkBatch.useQuery(
     { reelIds: visibleScrapedReelIds },
     {
@@ -609,11 +550,6 @@ export function SavedLibrary({ embed }: { embed?: LibraryEmbed }) {
   const untranscribedCount = savedReels.filter(
     (item) => !item.transcription || item.transcription.status !== "completed"
   ).length;
-
-  const reelActionSource = (item: SavedItem): ReelActionSource =>
-    item.source === "featured" && item.featuredReelId != null
-      ? { source: "featured", featuredReelId: item.featuredReelId }
-      : { source: "user_job", reelId: item.reelId!, jobId: item.jobId ?? 0 };
 
   const onToggleSave = (item: SavedItem) => {
     if (item.source === "featured" && item.featuredReelId != null) {
@@ -869,28 +805,6 @@ export function SavedLibrary({ embed }: { embed?: LibraryEmbed }) {
 
         <div className="flex flex-wrap items-center gap-2">
           <SidebarV2PageLink href="/collected" label="Collected reels" icon={Inbox} testId="saved-collected-link" />
-          <div className="flex items-center gap-0.5 rounded-md border border-border/50 bg-muted/30 p-0.5">
-            <Button
-              type="button"
-              size="sm"
-              variant={viewMode === "list" ? "default" : "ghost"}
-              className="min-h-9 px-3 text-xs"
-              onClick={() => setViewModeTracked("list")}
-            >
-              <List className="mr-1 h-3.5 w-3.5" />
-              List
-            </Button>
-            <Button
-              type="button"
-              size="sm"
-              variant={viewMode === "grid" ? "default" : "ghost"}
-              className="min-h-9 px-3 text-xs"
-              onClick={() => setViewModeTracked("grid")}
-            >
-              <Grid3X3 className="mr-1 h-3.5 w-3.5" />
-              Grid
-            </Button>
-          </div>
 
           <Select value={sortBy} onValueChange={setSortBy}>
             <SelectTrigger className="h-8 w-40 text-xs">
@@ -1011,256 +925,6 @@ export function SavedLibrary({ embed }: { embed?: LibraryEmbed }) {
                 ) : null}
               </div>
 
-              {viewMode === "list" && (
-                <div className="space-y-1">
-                  {items.map((item, index) => {
-                    const reel = item.reel;
-                    const engagementRate = engagementPercent(item);
-                    const isExpanded = expandedSavedId === item.id;
-                    const pKey = txPendingKey(item);
-                    const hasTranscription = !!item.transcription && item.transcription.status === "completed";
-                    const isNoSpeech = transcriptionIsNoSpeech(item.transcription);
-                    const isProcessing =
-                      item.transcription?.status === "processing" || !!(pKey && pendingTranscriptions.has(pKey));
-                    const isFailed =
-                      item.transcription?.status === "failed" && !(pKey && pendingTranscriptions.has(pKey));
-                    const isTxQueued =
-                      isProcessing &&
-                      (item.source === "scraped" || item.source === "discover") &&
-                      (item.transcription?.status !== "processing" || !item.transcription?.startedAt);
-                    const recreateSt = reelRecreateState(
-                      recreateEntryForItem(item, scrapedRecreateMap, featuredRecreateMap)
-                    );
-                    const idleNotRemakeable =
-                      mergeRemakeability(item.transcription, item.reel).notRemakeable &&
-                      hasTranscription &&
-                      !isNoSpeech &&
-                      recreateSt === "none";
-
-                    const librarySource = savedItemToLibraryRemakeSource(item);
-                    const hookState =
-                      librarySource != null
-                        ? getRemakeState(libraryRemakeKey(librarySource))
-                        : null;
-                    const isProcessingForStrip =
-                      isProcessing || hookState?.stage === "transcribing";
-                    const batchEntry = recreateEntryForItem(
-                      item,
-                      scrapedRecreateMap,
-                      featuredRecreateMap
-                    );
-                    const alreadyTranscribed = hasTranscription && !isNoSpeech;
-                    const oneClickRemake =
-                      librarySource != null
-                        ? buildLibraryOneClickRemake({
-                            openScriptReelId: reel.id,
-                            jobId: librarySource.source === "user" ? (item.jobId ?? 0) : undefined,
-                            isNoSpeech,
-                            alreadyTranscribed,
-                            idleNotRemakeable,
-                            classificationReason: reel.classificationReason ?? undefined,
-                            classification: reelClassificationFromRow(reel),
-                            batchRecreateSt: recreateSt,
-                            batchEntry,
-                            hookState: getRemakeState(libraryRemakeKey(librarySource)),
-                            librarySource,
-                            media: buildRemakeIntentMedia({
-                              thumbnailUrl: reel.thumbnailUrl,
-                              videoUrl: reel.videoUrl,
-                              shortcode: reel.shortcode,
-                              reelId: reel.id,
-                              platform: "instagram",
-                              reelUrl: reel.reelUrl,
-                              duration: reel.duration,
-                            }),
-                            startRemake,
-                            retryRemake,
-                            startInspirationSave,
-                            openRemakeWorkspace,
-                          })
-                        : undefined;
-
-                    return (
-                      <div key={item.id} className="overflow-hidden rounded-lg border border-border/30">
-                        <div
-                          className={`flex cursor-pointer items-center gap-2 bg-card/50 p-2 transition-colors hover:bg-card sm:gap-3 sm:p-3 ${
-                            isExpanded ? "border-b border-border/30 bg-card" : ""
-                          }`}
-                          onClick={() => setExpandedSavedId(isExpanded ? null : item.id)}
-                        >
-                          <span className="hidden w-5 shrink-0 text-right font-mono text-sm text-muted-foreground sm:block sm:w-6">
-                            {index + 1}
-                          </span>
-
-                          <div className="relative h-18 w-14 shrink-0 overflow-hidden rounded-md bg-muted">
-                            <ReelGridThumbnail
-                              className="relative h-full w-full"
-                              thumbnailUrl={reel.thumbnailUrl}
-                              width={56}
-                              height={72}
-                            />
-                            {reel.duration ? (
-                              <span className="pointer-events-none absolute bottom-0.5 right-0.5 rounded bg-black/70 px-1 text-[9px] font-mono text-white">
-                                {Math.floor(reel.duration / 60)}:
-                                {(Math.floor(reel.duration % 60)).toString().padStart(2, "0")}
-                              </span>
-                            ) : null}
-                          </div>
-
-                          <div className="min-w-0 flex-1">
-                            <div className="mb-0.5 flex items-center gap-2">
-                              <p className="line-clamp-1 text-sm leading-snug text-foreground">
-                                {reel.caption || <span className="italic text-muted-foreground">No caption</span>}
-                              </p>
-                              {hasTranscription && !isNoSpeech && (
-                                <span className="shrink-0 rounded-full bg-emerald-500/20 px-1.5 py-0.5 text-[9px] font-medium text-emerald-400">
-                                  Transcribed
-                                </span>
-                              )}
-                              {isNoSpeech && (
-                                <span className="shrink-0 rounded-full bg-muted px-1.5 py-0.5 text-[9px] font-medium text-muted-foreground">
-                                  No voice
-                                </span>
-                              )}
-                              {isProcessing && (
-                                <span className="shrink-0 animate-pulse rounded-full bg-amber-500/20 px-1.5 py-0.5 text-[9px] font-medium text-amber-400">
-                                  Processing
-                                </span>
-                              )}
-                              {isFailed && (
-                                <span className="shrink-0 rounded-full bg-red-500/20 px-1.5 py-0.5 text-[9px] font-medium text-red-400">
-                                  Failed
-                                </span>
-                              )}
-                              <BrandCoachBadge
-                                source={
-                                  item.source === "featured" && item.featuredReelId != null
-                                    ? { kind: "featured", featuredReelId: item.featuredReelId }
-                                    : { kind: "reel", reelId: reel.id }
-                                }
-                                hasTranscript={hasTranscription && !isNoSpeech}
-                                prefetchedScore={brandCoachPrefetchedScore(item)}
-                              />
-                            </div>
-                            <div className="flex flex-wrap items-center gap-3 text-xs text-muted-foreground">
-                              <span className="flex items-center gap-1">
-                                <Eye className="h-3 w-3" />
-                                {formatNumber(reel.viewCount)}
-                              </span>
-                              <span className="flex items-center gap-1">
-                                <Heart className="h-3 w-3" />
-                                {formatNumber(reel.likeCount)}
-                              </span>
-                              <span className="flex items-center gap-1">
-                                <MessageCircle className="h-3 w-3" />
-                                {formatNumber(reel.commentCount)}
-                              </span>
-                              {engagementRate > 0 && (
-                                <span className="flex items-center gap-1 font-medium text-emerald-400">
-                                  <TrendingUp className="h-3 w-3" />
-                                  {engagementRate.toFixed(2)}%
-                                </span>
-                              )}
-                              <span className="flex items-center gap-1 text-muted-foreground">
-                                <Clock className="h-3 w-3" />
-                                {formatPostedTime(reel.postedAt, userTimezone)}
-                              </span>
-                            </div>
-                          </div>
-
-                          <div className="flex shrink-0 flex-wrap items-center justify-end gap-0.5 sm:gap-1">
-                            <ReelActionButtons
-                              source={reelActionSource(item)}
-                              reelId={reel.id}
-                              reelUrl={reel.reelUrl}
-                              isSaved
-                              hasTranscription={hasTranscription}
-                              isProcessing={isProcessingForStrip}
-                              isFailed={isFailed}
-                              recreateState={recreateSt}
-                              saveBusy={toggleSave.isPending}
-                              isQueued={isTxQueued}
-                              isNoSpeech={isNoSpeech}
-                              oneClickRemake={oneClickRemake}
-                              onToggleSave={() => onToggleSave(item)}
-                              onTranscribe={() => {}}
-                              onExpand={() => setExpandedSavedId(item.id)}
-                              onMakeVersion={() => {}}
-                              onOpenMyScript={() => {}}
-                            />
-                            <Button
-                              variant="ghost"
-                              size="sm"
-                              className="h-8 w-8 p-0 text-muted-foreground"
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                setExpandedSavedId(isExpanded ? null : item.id);
-                              }}
-                            >
-                              {isExpanded ? (
-                                <ChevronUp className="h-3.5 w-3.5" />
-                              ) : (
-                                <ChevronDown className="h-3.5 w-3.5" />
-                              )}
-                            </Button>
-                          </div>
-                        </div>
-
-                        {isExpanded && item.source === "featured" && item.featuredReelId != null && (
-                          <InlineWorkflow
-                            reelSource="featured"
-                            featuredReelId={item.featuredReelId}
-                            handle={handle}
-                            hasTranscription={hasTranscription}
-                            isProcessing={isProcessing}
-                            isTranscriptionQueued={isTxQueued}
-                            isNoSpeech={isNoSpeech}
-                            inspirationPanelVariant="saved-collected"
-                            listRemakeHint={mergeRemakeability(item.transcription, item.reel)}
-                            reelClassification={item.reel}
-                            onSaveForInspiration={() => onToggleSave(item)}
-                            saveForInspirationBusy={toggleSave.isPending}
-                            inspirationReelIsSaved
-                            onTranscribe={() => runTranscribeClick(item, { expand: false })}
-                            userTimezone={userTimezone}
-                            postedAt={reel.postedAt}
-                            recreateEntrySignal={
-                              recreatePulse?.reelId === reel.id
-                                ? { nonce: recreatePulse.nonce, openScriptId: recreatePulse.openScriptId }
-                                : undefined
-                            }
-                          />
-                        )}
-                        {isExpanded && isUserJobSavedItem(item) && item.reelId != null && (
-                          <InlineWorkflow
-                            reelSource="user_job"
-                            reelId={item.reelId}
-                            handle={handle}
-                            hasTranscription={hasTranscription}
-                            isProcessing={isProcessing}
-                            isTranscriptionQueued={isTxQueued}
-                            isNoSpeech={isNoSpeech}
-                            inspirationPanelVariant="saved-collected"
-                            listRemakeHint={mergeRemakeability(item.transcription, item.reel)}
-                            reelClassification={item.reel}
-                            onSaveForInspiration={() => onToggleSave(item)}
-                            saveForInspirationBusy={toggleSave.isPending}
-                            inspirationReelIsSaved
-                            onTranscribe={() => runTranscribeClick(item, { expand: false })}
-                            userTimezone={userTimezone}
-                            postedAt={reel.postedAt}
-                            recreateEntrySignal={
-                              recreatePulse?.reelId === reel.id
-                                ? { nonce: recreatePulse.nonce, openScriptId: recreatePulse.openScriptId }
-                                : undefined
-                            }
-                          />
-                        )}
-                      </div>
-                    );
-                  })}
-                </div>
-              )}
 
               {viewMode === "grid" && (
                 <LibraryCardGrid>
