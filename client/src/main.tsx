@@ -6,6 +6,8 @@ import { createRoot } from "react-dom/client";
 import superjson from "superjson";
 import App from "./App";
 import { captureUtmsFromLocation } from "./utils/utm-capture";
+import { captureResearchIntentFromUrl } from "@/lib/researchPendingHandle";
+import { parseResearchIntent } from "@shared/researchIntent";
 import { getLoginUrl } from "./const";
 import "./index.css";
 import posthog from "posthog-js";
@@ -76,6 +78,11 @@ if (import.meta.env.VITE_PUBLIC_POSTHOG_TOKEN) {
 }
 
 captureUtmsFromLocation();
+// A creator picked on the public site arrives as /research?creator=…&start=1.
+// Remember it now, before onboarding or a page can drop the link.
+if (typeof window !== "undefined" && /^\/(research)?\/?$/.test(window.location.pathname)) {
+  captureResearchIntentFromUrl(window.location.search, parseResearchIntent);
+}
 
 if (import.meta.env.PROD && !isNativeApp()) {
   registerSW({ immediate: true });

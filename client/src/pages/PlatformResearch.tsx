@@ -13,6 +13,7 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { TRPCClientError } from "@trpc/client";
+import { usePostHog } from "@posthog/react";
 import { MIN_SPY_DISPLAY_REELS } from "@shared/spyReelsLimits";
 import { isValidTikTokHandleNormalized, isValidYouTubeHandleNormalized } from "@shared/socialHandles";
 import { resolveFromParamFallback } from "@shared/appNavigation";
@@ -111,6 +112,7 @@ export default function PlatformResearch({
   initialHandle?: string;
 }) {
   const [, setLocation] = useLocation();
+  const posthog = usePostHog();
   const searchString = useSearch();
   const fromPage = useMemo(() => {
     const params = new URLSearchParams(searchString);
@@ -190,7 +192,13 @@ export default function PlatformResearch({
 
   // Platform-specific tRPC procedures are strongly typed; switch here once.
   const tiktokStart = trpc.tiktokScrape.start.useMutation({
-    onSuccess: (data) => {
+    onSuccess: (data, variables) => {
+      // Same event as Instagram research, so TikTok/YouTube show up in PostHog.
+      posthog?.capture("research_started", {
+        platform: "tiktok",
+        handle: variables.handle,
+        timeframe_days: Number(variables.timeframe),
+      });
       setLocation(`${config.routePrefix}?jobId=${data.jobId}&from=research`);
     },
     onError: (err) => {
@@ -202,7 +210,13 @@ export default function PlatformResearch({
     },
   });
   const youtubeStart = trpc.youtubeScrape.start.useMutation({
-    onSuccess: (data) => {
+    onSuccess: (data, variables) => {
+      // Same event as Instagram research, so TikTok/YouTube show up in PostHog.
+      posthog?.capture("research_started", {
+        platform: "youtube",
+        handle: variables.handle,
+        timeframe_days: Number(variables.timeframe),
+      });
       setLocation(`${config.routePrefix}?jobId=${data.jobId}&from=research`);
     },
     onError: (err) => {
