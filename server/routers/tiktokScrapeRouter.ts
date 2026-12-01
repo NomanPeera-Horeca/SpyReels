@@ -450,6 +450,9 @@ export const tiktokScrapeRouter = router({
               message: "Could not retrieve a fresh video URL for this TikTok.",
             });
           }
+          // Save a copy so the next Play of this video (by anyone) is instant.
+          const { scheduleCopyAfterRefresh, tiktokIdFromUrl } = await import("../viralPosts/videoMirror");
+          scheduleCopyAfterRefresh({ platform: "tiktok", sourceId: tiktokIdFromUrl(pageOnly), freshUrl: videoUrl });
           return { videoUrl };
         }
 

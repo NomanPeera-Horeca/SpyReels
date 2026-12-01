@@ -30,6 +30,7 @@ import { contentInventoryPlan } from "../personalization/home/inventoryMatch";
 import { browseIndexedViralPosts } from "../viralPosts/browseService";
 import { libraryHomeForProfile, homeVideoItems } from "../viralPosts/libraryHome";
 import { requestPrefetch, requestPrefetchForPosts } from "../research/prefetch";
+import { scheduleCopiesForPosts } from "../viralPosts/videoMirror";
 import { withResearchAvatars } from "../research/creatorAvatars";
 import { loadProvenIdeas, ownWinnersEnabled, profileHandles } from "../viralPosts/ownWinners";
 import { combineProfilesEnabled, siblingProfileIds } from "../viralPosts/combinedProfile";
@@ -128,6 +129,7 @@ export const homeV2Router = router({
     ]);
     const items = homeVideoItems(res.items, library, HOME_VIDEO_LIMIT, x => `${x.platform}:${x.sourceId}`);
     void requestPrefetchForPosts(items);
+    scheduleCopiesForPosts(items);
     const general = Boolean(library?.starter) && res.items.length === 0;
     return { personalized: c.nicheLabel !== null && !general, nicheLabel: c.nicheLabel, items };
   }),

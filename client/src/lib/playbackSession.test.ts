@@ -1,10 +1,10 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   PLAYBACK_REFRESH_TIMEOUT_MS,
   PlaybackSession,
   playbackResultIsCurrent,
 } from "./playbackSession";
-import { resolveGridPlayableUrl } from "./resolveGridPlayableUrl";
+import { clearFreshLinksForTests, resolveGridPlayableUrl } from "./resolveGridPlayableUrl";
 import { cycleModalTab, lightboxMediaPhase, lockBodyScroll } from "./lightboxA11y";
 
 const FLOWER = "https://cdn.example/flower.mp4";
@@ -128,6 +128,7 @@ describe("PlaybackSession", () => {
 });
 
 describe("resolveGridPlayableUrl", () => {
+  beforeEach(() => clearFreshLinksForTests());
   const signal = new AbortController().signal;
   const refreshInstagram = vi.fn(async () => ({ videoUrl: FLOWER }));
   const refreshTikTok = vi.fn(async () => ({ videoUrl: FLOWER }));

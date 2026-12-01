@@ -12,7 +12,7 @@ import {
   PlaybackSession,
   playbackResultIsCurrent,
 } from "@/lib/playbackSession";
-import { resolveGridPlayableUrl } from "@/lib/resolveGridPlayableUrl";
+import { forgetFreshLink, resolveGridPlayableUrl } from "@/lib/resolveGridPlayableUrl";
 import {
   registerGridVideoPlayer,
   releaseGridVideoPlay,
@@ -444,6 +444,8 @@ export function DashboardReelGridMedia({
   };
 
   const handleVideoError = () => {
+    // A remembered link that no longer plays must not be reused on retry.
+    forgetFreshLink(resolvedSrc);
     // One automatic remount / refresh helps with flaky CDN or transient network
     // errors. After that, show the tap-to-retry affordance.
     if (!mediaErrorRetryRef.current) {
