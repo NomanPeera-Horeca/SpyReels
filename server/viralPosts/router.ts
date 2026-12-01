@@ -29,6 +29,7 @@ import { preservesEmptyTaxonomyFeed } from "../personalization/home/inventoryMat
 import { browseViralPosts } from "./browseService";
 import { LIBRARY_PLATFORMS, exploreLibraryCreators, libraryCreatorVideos } from "./exploreCreators";
 import { requestPrefetchForPosts } from "../research/prefetch";
+import { scheduleCopiesForPosts } from "./videoMirror";
 import * as repo from "./repository";
 import {
   appendLibraryPosts,
@@ -309,6 +310,8 @@ export const viralPostsRouter = router({
             );
       // Research these creators in the background so a click opens instantly.
       void requestPrefetchForPosts(filled.items);
+      // Copy their videos to our storage so Play starts at once.
+      scheduleCopiesForPosts(filled.items);
       return filled;
     }),
 
@@ -364,6 +367,7 @@ export const viralPostsRouter = router({
             EXPLORE_LIBRARY_LIMIT
           );
     void requestPrefetchForPosts(items);
+    scheduleCopiesForPosts(items);
     return { ...browse, items };
   }),
 

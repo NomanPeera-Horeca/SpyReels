@@ -75,6 +75,9 @@ export const reelsRouter = router({
           }
           const existing = (reel.videoUrl ?? "").trim();
           if (publicBase && existing.startsWith(publicBase)) {
+            // Point the library row at the copy too, so the feed skips this step next time.
+            const { scheduleCopyAfterRefresh } = await import("../viralPosts/videoMirror");
+            scheduleCopyAfterRefresh({ platform: "instagram", sourceId: shortcode, freshUrl: existing });
             return { videoUrl: existing };
           }
         }
@@ -90,6 +93,11 @@ export const reelsRouter = router({
         }
 
         const videoUrl = freshData.videoUrl.trim();
+        if (input.reelId == null) {
+          // With a reelId the reel mirror below makes the copy; the library row picks it up on the next Play.
+          const { scheduleCopyAfterRefresh } = await import("../viralPosts/videoMirror");
+          scheduleCopyAfterRefresh({ platform: "instagram", sourceId: shortcode, freshUrl: videoUrl });
+        }
 
         if (input.reelId != null) {
           scheduleReelVideoMirror(input.reelId, shortcode, videoUrl);
