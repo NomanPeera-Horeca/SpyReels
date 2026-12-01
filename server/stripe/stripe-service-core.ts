@@ -124,12 +124,15 @@ export async function createCheckoutSession(opts: {
     if (sub) {
       await db.update(subscriptions).set({ stripeCustomerId }).where(eq(subscriptions.userId, userId));
     } else {
-      await db.insert(subscriptions).values({
-        userId,
-        plan: "free",
-        stripeCustomerId,
-        status: "active",
-      });
+      await db
+        .insert(subscriptions)
+        .values({
+          userId,
+          plan: "free",
+          stripeCustomerId,
+          status: "active",
+        })
+        .onDuplicateKeyUpdate({ set: { stripeCustomerId } });
     }
   }
 
@@ -744,12 +747,17 @@ export async function getUserSubscription(userId: number) {
   const [sub] = await db.select().from(subscriptions).where(eq(subscriptions.userId, userId)).limit(1);
   
   if (!sub) {
-    // Auto-create free subscription
-    await db.insert(subscriptions).values({
-      userId,
-      plan: "free",
-      status: "active",
-    });
+    // Auto-create free subscription. Several requests for a new user can get
+    // here at once (e.g. starting a research); the second insert must not
+    // fail on the unique userId, so a duplicate is a no-op.
+    await db
+      .insert(subscriptions)
+      .values({
+        userId,
+        plan: "free",
+        status: "active",
+      })
+      .onDuplicateKeyUpdate({ set: { userId } });
     return { plan: "free" as PlanId, status: "active", billingInterval: "monthly" as BillingInterval, cancelAtPeriodEnd: false, currentPeriodEnd: null };
   }
 

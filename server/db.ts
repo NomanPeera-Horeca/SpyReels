@@ -2256,7 +2256,11 @@ export async function upsertSubscription(userId: number, data: Partial<Omit<Subs
   if (existing.length > 0) {
     await db.update(subscriptions).set(data).where(eq(subscriptions.userId, userId));
   } else {
-    await db.insert(subscriptions).values({ userId, ...data } as any);
+    // A concurrent request may have created the row in between: update it instead of failing.
+    await db
+      .insert(subscriptions)
+      .values({ userId, ...data } as any)
+      .onDuplicateKeyUpdate({ set: Object.keys(data).length > 0 ? (data as any) : { userId } });
   }
 }
 
