@@ -10,8 +10,6 @@ import {
   TrendingUp,
   Calendar as CalendarIcon,
   Share2,
-  List,
-  Grid3X3,
 } from "lucide-react";
 import { toast } from "sonner";
 import { TRPCClientError } from "@trpc/client";
@@ -54,7 +52,6 @@ import type {
   SortOption,
 } from "@/lib/platformResearchConfigs";
 
-type ViewMode = "list" | "grid";
 
 const RECREATE_BATCH_STALE_MS = 300_000;
 const RECREATE_BATCH_POLL_MS = 5_000;
@@ -135,7 +132,6 @@ export default function PlatformResearch({
   );
   const [sortBy, setSortBy] = useState<SortOption>("engagement_desc");
   const [dateFilter, setDateFilter] = useState<string>("all");
-  const [viewMode, setViewMode] = useState<ViewMode>("grid");
   const [gridModalVideoId, setGridModalVideoId] = useState<number | null>(null);
   /** Freeze-safe: only one grid tile mounts an inline player at a time. */
   const [inlinePlayingId, setInlinePlayingId] = useState<number | null>(null);
@@ -980,29 +976,6 @@ export default function PlatformResearch({
                         ))}
                       </SelectContent>
                     </Select>
-                  </div>
-                </Tooltip>
-
-                <Tooltip content="Switch between detailed list and visual grid view">
-                  <div className="workspace-view-toggle inline-flex items-center gap-0.5 rounded-md border border-border/50 bg-muted/30 p-0.5">
-                    <Button
-                      variant={viewMode === "list" ? "default" : "ghost"}
-                      size="sm"
-                      className="min-h-9 px-3 text-xs"
-                      onClick={() => setViewMode("list")}
-                    >
-                      <List className="h-3.5 w-3.5 mr-1" />
-                      List
-                    </Button>
-                    <Button
-                      variant={viewMode === "grid" ? "default" : "ghost"}
-                      size="sm"
-                      className="min-h-9 px-3 text-xs"
-                      onClick={() => setViewMode("grid")}
-                    >
-                      <Grid3X3 className="h-3.5 w-3.5 mr-1" />
-                      Grid
-                    </Button>
                   </div>
                 </Tooltip>
               </div>

@@ -40,8 +40,6 @@ import {
   PenLine,
   ArrowRight,
   Users,
-  Grid3X3,
-  List,
   X,
   Sparkles,
   Radar,
@@ -50,13 +48,8 @@ import {
 import {
   InlineWorkflow,
   formatNumber,
-  formatPostedTime,
 } from "@/components/InlineWorkflow";
 import { GridReelWorkflowDialog } from "@/components/GridReelWorkflowDialog";
-import {
-  ReelActionButtons,
-  type ReelActionSource,
-} from "@/components/ReelActionButtons";
 import { useUsageGate } from "@/hooks/useUsageGate";
 import {
   useLibraryRemakeChain,
@@ -65,8 +58,6 @@ import {
 } from "@/hooks/useLibraryRemakeChain";
 import { UpgradePrompt } from "@/components/UpgradePrompt";
 import { useFeatureLock } from "@/components/UpgradeSidesheet";
-import { BrandCoachBadge } from "@/components/BrandCoachBadge";
-import { useBrandCoachBatchPrefetched } from "@/hooks/useBrandCoachBatchPrefetched";
 import { useAuth } from "@/_core/hooks/useAuth";
 import { normalizeAnalyticsHandle, cn } from "@/lib/utils";
 import Tooltip from "@/components/Tooltip";
@@ -88,7 +79,6 @@ import {
 } from "@/lib/oneClickRemakeAction";
 import { buildRemakeIntentMedia } from "@/lib/remakeIntent";
 import { ONBOARDING_NICHES_BY_SLUG } from "@/data/onboardingNiches";
-import { V13ReelClassificationBadges } from "@/components/V13ReelClassificationBadges";
 import { resolveFromParamFallback } from "@shared/appNavigation";
 import { useAppBack } from "@/hooks/useAppBack";
 import {
@@ -101,7 +91,6 @@ import {
   quietRemakeStatusFromState,
 } from "@/components/QuietWorkspaceReelChrome";
 import { useOpenCreatorInApp } from "@/hooks/useOpenCreatorInApp";
-import { WorkspaceReelListRow } from "@/components/WorkspaceReelListRow";
 
 type SortOption =
   | "views_desc"
@@ -340,40 +329,8 @@ export default function Dashboard() {
   const [sortBy, setSortBy] = useState<SortOption>("engagement_desc");
   const [dateFilter, setDateFilter] = useState<string>("all");
   const [visibleLimit, setVisibleLimit] = useState(REEL_LIBRARY_INITIAL_VISIBLE);
-  /**
-   * Grid is the default view as of Commit 7. The previous mode
-   * (list|grid) is remembered per-browser in localStorage so users
-   * who prefer List only have to toggle once. Lazy initializer
-   * reads localStorage on mount; SSR-safe guard because this file
-   * also builds server-side during the tRPC type pass.
-   */
-  const VIEW_MODE_STORAGE_KEY = "reels-dashboard:viewMode";
-  const [viewMode, setViewMode] = useState<ViewMode>(() => {
-    if (typeof window === "undefined") return "grid";
-    try {
-      const stored = window.localStorage.getItem(VIEW_MODE_STORAGE_KEY);
-      if (stored === "list" || stored === "grid") return stored;
-    } catch {
-      // localStorage can throw in private mode / sandboxed iframes  - 
-      // fall through to the default.
-    }
-    return "grid";
-  });
-  const setViewModeTracked = useCallback(
-    (next: ViewMode) => {
-      setViewMode((prev) => {
-        if (prev === next) return prev;
-        posthog?.capture("view_toggled", { mode: next });
-        try {
-          window.localStorage.setItem(VIEW_MODE_STORAGE_KEY, next);
-        } catch {
-          // ignore; persistence is best-effort.
-        }
-        return next;
-      });
-    },
-    [posthog]
-  );
+  /** Results always show as Grid (List view removed, Figma page 18, approved 2026-12-01). */
+  const [viewMode] = useState<ViewMode>("grid");
 
   const resetDashboardFilters = useCallback(() => {
     setDateFilter("all");
@@ -386,7 +343,7 @@ export default function Dashboard() {
   /** Bug #20: avoid double toast if React re-runs the widen branch before `dateFilter` updates. */
   const widenForDeepLinkNotifiedRef = useRef<string | null>(null);
   const reelRowElsRef = useRef(new Map<number, HTMLDivElement>());
-  const [expandedReelId, setExpandedReelId] = useState<number | null>(null);
+  const [, setExpandedReelId] = useState<number | null>(null);
   /** Grid view: full workflow in a dialog instead of inline under the card. */
   const [gridModalReelId, setGridModalReelId] = useState<number | null>(null);
   /** Freeze-safe: only one grid tile mounts an inline player at a time. */
@@ -1088,10 +1045,6 @@ export default function Dashboard() {
     }
   );
   const recreateMap = recreateBatchQuery.data || {};
-
-  const brandCoachBatch = useBrandCoachBatchPrefetched(
-    isFeaturedView ? { featuredReelIds: visibleReelIds } : { reelIds: visibleReelIds }
-  );
 
   const gridModalReel = useMemo(
     () =>
@@ -2236,30 +2189,6 @@ export default function Dashboard() {
                     </>
                   ) : null}
 
-                  {!isFirstVisitDashboard ? (
-                  <Tooltip content="Switch between detailed list and visual grid view">
-                    <div className="workspace-view-toggle inline-flex items-center gap-0.5 rounded-md border border-border/50 bg-muted/30 p-0.5">
-                      <Button
-                        variant={viewMode === "list" ? "default" : "ghost"}
-                        size="sm"
-                        className="min-h-9 px-3 text-xs"
-                        onClick={() => setViewModeTracked("list")}
-                      >
-                        <List className="h-3.5 w-3.5 mr-1" />
-                        List
-                      </Button>
-                      <Button
-                        variant={viewMode === "grid" ? "default" : "ghost"}
-                        size="sm"
-                        className="min-h-9 px-3 text-xs"
-                        onClick={() => setViewModeTracked("grid")}
-                      >
-                        <Grid3X3 className="h-3.5 w-3.5 mr-1" />
-                        Grid
-                      </Button>
-                    </div>
-                  </Tooltip>
-                  ) : null}
 
                   {/* Export requires a scrape_job row; hidden in featured
                       view until the catalog is wired into export. */}
@@ -2469,254 +2398,6 @@ export default function Dashboard() {
           )}
 
           {/* Reels list */}
-          {canDisplayJobReels && sortedReels.length > 0 && viewMode === "list" && (
-            <div key="list" className="space-y-3">
-              {displayedReels.map((reel, index) => {
-                const isExpanded = expandedReelId === reel.id;
-                const hasTranscription = reel.transcription?.status === "completed";
-                const isNoSpeech = transcriptionIsNoSpeech(reel.transcription);
-                const isProcessing = reel.transcription?.status === "processing" || pendingTranscriptions.has(reel.id);
-                const isFailed = reel.transcription?.status === "failed" && !pendingTranscriptions.has(reel.id);
-                const isSaved = !!savedMap[reel.id];
-                const isTxQueued =
-                  isProcessing &&
-                  !isFeaturedView &&
-                  (reel.transcription?.status !== "processing" || !reel.transcription?.startedAt);
-                const recreateSt = reelRecreateState(
-                  recreateMap[reel.id as keyof typeof recreateMap] as RecreateBatchEntry | undefined
-                );
-                const idleNotRemakeable =
-                  mergeRemakeability(reel.transcription, reel).notRemakeable &&
-                  hasTranscription &&
-                  !isNoSpeech &&
-                  recreateSt === "none";
-
-                const librarySource: LibraryRemakeSource | null = isFeaturedView
-                  ? { source: "featured", featuredReelId: reel.id }
-                  : jobId != null
-                    ? { source: "user", reelId: reel.id, jobId: jobId }
-                    : null;
-                const hookState =
-                  librarySource != null
-                    ? getRemakeState(libraryRemakeKey(librarySource))
-                    : null;
-                const isProcessingForStrip =
-                  isProcessing || hookState?.stage === "transcribing";
-                const batchEntry = recreateMap[reel.id as keyof typeof recreateMap] as
-                  | RecreateBatchEntry
-                  | undefined;
-                const alreadyTranscribed = hasTranscription && !isNoSpeech;
-                const oneClickRemake =
-                  librarySource != null
-                    ? buildLibraryOneClickRemake({
-                        openScriptReelId: reel.id,
-                        jobId: librarySource.source === "user" ? jobId! : undefined,
-                        isNoSpeech,
-                        alreadyTranscribed,
-                        idleNotRemakeable,
-                        classificationReason: reel.classificationReason ?? undefined,
-                        classification: reelClassificationFromRow(reel),
-                        batchRecreateSt: recreateSt,
-                        batchEntry,
-                        hookState: getRemakeState(libraryRemakeKey(librarySource)),
-                        librarySource,
-                        media: buildRemakeIntentMedia({
-                          thumbnailUrl: reel.thumbnailUrl,
-                          videoUrl: reel.videoUrl,
-                          shortcode: reel.shortcode,
-                          reelId: reel.id,
-                          platform: "instagram",
-                          reelUrl: reel.reelUrl,
-                          duration: reel.duration,
-                        }),
-                        startRemake,
-                        retryRemake,
-                        startInspirationSave,
-                        openRemakeWorkspace,
-                      })
-                    : undefined;
-
-                const actionButtons = (
-                  <ReelActionButtons
-                    source={
-                      isFeaturedView
-                        ? { source: "featured", featuredReelId: reel.id }
-                        : { source: "user_job", reelId: reel.id, jobId: jobId! }
-                    }
-                    reelId={reel.id}
-                    reelUrl={reel.reelUrl}
-                    isSaved={isSaved}
-                    hasTranscription={hasTranscription}
-                    isProcessing={isProcessingForStrip}
-                    isFailed={isFailed}
-                    recreateState={recreateSt}
-                    saveBusy={toggleSave.isPending}
-                    isQueued={isTxQueued}
-                    isNoSpeech={isNoSpeech}
-                    oneClickRemake={oneClickRemake}
-                    onToggleSave={() => {
-                      if (isFeaturedView) {
-                        toggleSave.mutate({ featuredReelId: reel.id });
-                      } else {
-                        toggleSave.mutate({ reelId: reel.id, jobId: jobId! });
-                      }
-                    }}
-                    onTranscribe={() => {}}
-                    onExpand={() => setExpandedReelId(reel.id)}
-                    onMakeVersion={() => {}}
-                    onOpenMyScript={() => {}}
-                  />
-                );
-
-                return (
-                  <WorkspaceReelListRow
-                    key={reel.id}
-                    rowRef={setReelRowRef(reel.id)}
-                    index={index}
-                    thumbnailUrl={reel.thumbnailUrl}
-                    duration={reel.duration}
-                    caption={reel.caption}
-                    stats={{
-                      viewCount: reel.viewCount,
-                      likeCount: reel.likeCount,
-                      commentCount: reel.commentCount,
-                      engagementRate: reel.engagementRate,
-                      postedAt: reel.postedAt,
-                    }}
-                    userTimezone={userTimezone}
-                    isExpanded={isExpanded}
-                    onToggleExpand={() => {
-                      if (isExpanded) {
-                        setExpandedReelId(null);
-                      } else {
-                        setExpandedReelId(reel.id);
-                      }
-                    }}
-                    onboardingBorder={isFirstVisitDashboard && index === 0}
-                    onboardingLayout={isFirstVisitDashboard}
-                    statusChip={
-                      <>
-                        {hasTranscription && !isNoSpeech && (
-                          <span className="shrink-0 text-[9px] font-medium bg-emerald-500/20 text-emerald-400 px-1.5 py-0.5 rounded-full">
-                            Transcribed
-                          </span>
-                        )}
-                        {isNoSpeech && (
-                          <span className="shrink-0 text-[9px] font-medium bg-muted text-muted-foreground px-1.5 py-0.5 rounded-full">
-                            No voice
-                          </span>
-                        )}
-                        {isProcessing && (
-                          <span className="shrink-0 text-[9px] font-medium bg-amber-500/20 text-amber-400 px-1.5 py-0.5 rounded-full animate-pulse">
-                            Processing
-                          </span>
-                        )}
-                        {isFailed && (
-                          <span className="shrink-0 text-[9px] font-medium bg-red-500/20 text-red-400 px-1.5 py-0.5 rounded-full">
-                            Failed
-                          </span>
-                        )}
-                      </>
-                    }
-                    badges={
-                      <>
-                        <V13ReelClassificationBadges
-                          niche={null}
-                          hookPattern={reel.hookPattern}
-                          productionFormat={
-                            "productionFormat" in reel ? reel.productionFormat : null
-                          }
-                          viralFlag={reel.viralFlag}
-                          confidence={reel.confidence}
-                        />
-                        <BrandCoachBadge
-                          source={
-                            isFeaturedView
-                              ? { kind: "featured", featuredReelId: reel.id }
-                              : { kind: "reel", reelId: reel.id }
-                          }
-                          hasTranscript={hasTranscription && !isNoSpeech}
-                          prefetchedScore={
-                            isFeaturedView
-                              ? brandCoachBatch.prefetchedForFeatured(reel.id)
-                              : brandCoachBatch.prefetchedForReel(reel.id)
-                          }
-                        />
-                      </>
-                    }
-                    actions={actionButtons}
-                    expandedContent={
-                      isFeaturedView ? (
-                        <InlineWorkflow
-                          reelSource="featured"
-                          featuredReelId={reel.id}
-                          handle={displayScrapeHandle || job?.handle || ""}
-                          reelCaption={reel.caption ?? undefined}
-                          hasTranscription={hasTranscription}
-                          isProcessing={isProcessing}
-                          isTranscriptionQueued={isTxQueued}
-                          isNoSpeech={isNoSpeech}
-                          inspirationPanelVariant="dashboard"
-                          listRemakeHint={mergeRemakeability(reel.transcription, reel)}
-                          reelClassification={reel}
-                          onSaveForInspiration={() =>
-                            toggleSave.mutate({ featuredReelId: reel.id })
-                          }
-                          saveForInspirationBusy={toggleSave.isPending}
-                          inspirationReelIsSaved={isSaved}
-                          onTranscribe={() =>
-                            runTranscribeClick(reel.id, { mode: "featured", expand: false })
-                          }
-                          userTimezone={userTimezone}
-                          postedAt={reel.postedAt}
-                          recreateEntrySignal={
-                            recreatePulse?.reelId === reel.id
-                              ? {
-                                  nonce: recreatePulse.nonce,
-                                  openScriptId: recreatePulse.openScriptId,
-                                }
-                              : undefined
-                          }
-                        />
-                      ) : (
-                        <InlineWorkflow
-                          reelSource="user_job"
-                          reelId={reel.id}
-                          handle={displayScrapeHandle || job?.handle || ""}
-                          reelCaption={reel.caption ?? undefined}
-                          hasTranscription={hasTranscription}
-                          isProcessing={isProcessing}
-                          isTranscriptionQueued={isTxQueued}
-                          isNoSpeech={isNoSpeech}
-                          inspirationPanelVariant="dashboard"
-                          listRemakeHint={mergeRemakeability(reel.transcription, reel)}
-                          reelClassification={reel}
-                          onSaveForInspiration={() =>
-                            toggleSave.mutate({ reelId: reel.id, jobId: jobId! })
-                          }
-                          saveForInspirationBusy={toggleSave.isPending}
-                          inspirationReelIsSaved={isSaved}
-                          onTranscribe={() =>
-                            runTranscribeClick(reel.id, { mode: "user", expand: false })
-                          }
-                          userTimezone={userTimezone}
-                          postedAt={reel.postedAt}
-                          recreateEntrySignal={
-                            recreatePulse?.reelId === reel.id
-                              ? {
-                                  nonce: recreatePulse.nonce,
-                                  openScriptId: recreatePulse.openScriptId,
-                                }
-                              : undefined
-                          }
-                        />
-                      )
-                    }
-                  />
-                );
-              })}
-            </div>
-          )}
 
           {/* Grid view  -  same actions as List; full workflow opens in a dialog (Bugs #44-46 tier 3). */}
           {canDisplayJobReels && sortedReels.length > 0 && viewMode === "grid" && (

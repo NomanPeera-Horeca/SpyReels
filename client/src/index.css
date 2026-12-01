@@ -283,13 +283,6 @@
     transform: translateY(-1px);
   }
 
-  .workspace-view-toggle {
-    border-radius: calc(var(--radius) - 2px);
-    border: 1px solid color-mix(in oklch, var(--border) 90%, transparent);
-    background: var(--card);
-    padding: 0.2rem;
-  }
-
   .dashboard-toolbar-scroll {
     -webkit-overflow-scrolling: touch;
   }
