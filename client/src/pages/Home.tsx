@@ -56,7 +56,7 @@ import {
 } from "@/lib/creatorCtaCopy";
 import TikTokResearch from "@/pages/TikTokResearch";
 import YouTubeResearch from "@/pages/YouTubeResearch";
-import { consumeResearchPendingHandle } from "@/lib/researchPendingHandle";
+import { clearResearchPendingHandle, peekResearchPendingHandle } from "@/lib/researchPendingHandle";
 import { parseResearchIntent } from "@shared/researchIntent";
 
 function formatCount(n: number): string {
@@ -152,11 +152,21 @@ export default function Home() {
   // Landing-page handoff after sign-in: URL intent survives email and Google auth.
   useEffect(() => {
     const intent = parseResearchIntent(search);
-    const { handle: pending, autostart, platform: pendingPlatform } =
-      consumeResearchPendingHandle();
+    // Peek, don't clear: the creator stays remembered until its research
+    // actually starts (cleared below / in the autostart effect).
+    const { handle: pending, autostart, platform: pendingPlatform } = peekResearchPendingHandle();
     const selected = intent?.handle ?? pending;
     if (!selected) return;
     const selectedPlatform = intent?.platform ?? pendingPlatform;
+    const willAutostart = intent?.autostart ?? autostart;
+    posthog?.capture("research_handoff_resumed", {
+      platform: selectedPlatform,
+      autostart: willAutostart,
+      source: intent ? "link" : "remembered",
+    });
+    // TikTok/YouTube start as soon as their panel mounts; a prefill without
+    // autostart needs nothing more. Instagram clears once its start fires.
+    if (selectedPlatform !== "instagram" || !willAutostart) clearResearchPendingHandle();
     setPlatform(selectedPlatform);
     if (selectedPlatform === "tiktok" && (intent?.autostart ?? autostart)) setTikTokLandingHandle(selected);
     if (selectedPlatform === "youtube" && (intent?.autostart ?? autostart)) setYouTubeLandingHandle(selected);
@@ -477,6 +487,7 @@ export default function Home() {
     onSuccess: (data, variables) => {
       const normalizedHandle = normalizeInstagramHandle(variables.handle);
       posthog?.capture("research_started", {
+        platform: "instagram",
         handle: normalizedHandle,
         timeframe_days: variables.timeframeDays,
         resumed: "resumed" in data && data.resumed,
@@ -587,6 +598,19 @@ export default function Home() {
     if (!pendingAutostartRef.current) return;
     if (platform !== "instagram") return;
     if (normalizedTyped !== pendingAutostartHandleRef.current) return;
+    const lookupSettled = debouncedNormalized === normalizedTyped && !isLoadingProfile;
+    if (lookupSettled && (profile?.found === false || (profile?.found === true && profile.isPrivate))) {
+      // Can't start this one (not found or private): stop remembering it.
+      pendingAutostartRef.current = false;
+      clearResearchPendingHandle();
+      return;
+    }
+    if (!scrapeGate.isLoading && !scrapeGate.allowed) {
+      // Out of researches: the upgrade prompt takes over; don't keep it.
+      pendingAutostartRef.current = false;
+      clearResearchPendingHandle();
+      return;
+    }
     if (!profileFound || profile?.found !== true || profile.isPrivate) return;
     if (normalizeInstagramHandle(profile.username) !== pendingAutostartHandleRef.current) return;
     if (debouncedNormalized !== normalizedTyped) return;
@@ -595,6 +619,7 @@ export default function Home() {
     if (startScrape.isPending) return;
     pendingAutostartRef.current = false;
     pendingAutostartHandleRef.current = null;
+    clearResearchPendingHandle();
     requestStartSpy();
   }, [
     platform,
