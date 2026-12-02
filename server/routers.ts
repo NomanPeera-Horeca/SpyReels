@@ -1,3 +1,4 @@
+import { helpRouter } from "./routers/helpRouter";
 import { COOKIE_NAME } from "@shared/const";
 import { EXPORT_SCOPES, resolveExportScope } from "@shared/exportScope";
 import { getSessionCookieOptions } from "./_core/cookies";
@@ -836,6 +837,9 @@ export const appRouter = router({
 
   // ── Featured Accounts (pre-scraped catalog browsed by niche) ──
   featured: featuredRouter,
+
+  // ── Help chat (SpyReels Support) ──
+  help: helpRouter,
 
   onboardingPreview: onboardingPreviewRouter,
 

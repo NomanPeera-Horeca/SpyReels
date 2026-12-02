@@ -405,3 +405,63 @@ export async function sendCoachScriptFeedbackEmail(args: {
     throw new Error(result.error.message);
   }
 }
+
+/**
+ * Help chat "Talk to a person" request → help inbox (Figma page 21).
+ * Reply-to is the person, so the team can answer straight from the inbox.
+ */
+export async function sendHelpRequestEmail(args: {
+  inbox: string;
+  requestId: string;
+  appended: boolean;
+  person: { userId: number | null; name: string | null; planName: string | null };
+  email: string;
+  phone: string | null;
+  message: string;
+  transcript: Array<{ role: "user" | "assistant"; content: string }> | null;
+}): Promise<void> {
+  const who = args.person.name?.trim() || (args.person.userId ? "SpyReels user" : "Website visitor");
+  const subject = `${args.appended ? "More details for" : "Help request"} ${args.requestId}: ${args.message.replace(/\s+/g, " ").slice(0, 70)}`;
+  const chatLines = (args.transcript ?? []).slice(-30).map(m => `${m.role === "user" ? who : "SpyReels AI"}: ${m.content}`);
+  const text = [
+    `${args.appended ? "More details for" : "New help request"} ${args.requestId}`,
+    "",
+    `From: ${who}${args.person.planName ? ` (${args.person.planName} plan)` : ""}`,
+    `Email: ${args.email}`,
+    `Phone: ${args.phone ?? "not given"}`,
+    args.person.userId ? `User ID: ${args.person.userId}` : "Not signed in",
+    "",
+    "Message:",
+    args.message,
+    ...(chatLines.length ? ["", "--- Chat with SpyReels AI ---", ...chatLines] : []),
+  ].join("\n");
+  const html = `
+    <div style="font-family: Inter, Arial, sans-serif; max-width: 640px; margin: 0 auto; color: #111827;">
+      <h2 style="margin: 0 0 12px;">${escapeHtml(args.appended ? "More details for" : "New help request")} ${escapeHtml(args.requestId)}</h2>
+      <p style="margin: 0 0 16px; line-height: 1.7;">
+        <strong>${escapeHtml(who)}</strong>${args.person.planName ? ` · ${escapeHtml(args.person.planName)} plan` : ""}<br />
+        Phone: ${args.phone ? `<a href="tel:${escapeHtml(args.phone)}">${escapeHtml(args.phone)}</a>` : "not given"}<br />
+        Email: <a href="mailto:${escapeHtml(args.email)}">${escapeHtml(args.email)}</a><br />
+        ${args.person.userId ? `User ID: ${args.person.userId}` : "Not signed in"}
+      </p>
+      <p style="margin: 0 0 6px;"><strong>Message</strong></p>
+      <p style="margin: 0 0 16px; white-space: pre-wrap; line-height: 1.6;">${escapeHtml(args.message)}</p>
+      ${
+        chatLines.length
+          ? `<hr style="border: none; border-top: 1px solid #e5e7eb; margin: 16px 0;" /><p style="margin: 0 0 6px;"><strong>Chat with SpyReels AI</strong></p><p style="margin: 0; white-space: pre-wrap; line-height: 1.6; color: #4b5563; font-size: 14px;">${escapeHtml(chatLines.join("\n"))}</p>`
+          : ""
+      }
+      <p style="margin: 16px 0 0; color: #6b7280; font-size: 13px;">Reply to this email to answer them directly.</p>
+    </div>
+  `;
+  const result = await getResend().emails.send({
+    from: "SpyReels Support <noah.perry@mail.spyreels.ai>",
+    to: args.inbox,
+    replyTo: args.email,
+    subject,
+    text,
+    html,
+    tags: [{ name: "template", value: "help_request" }],
+  });
+  if (result.error) throw new Error(result.error.message);
+}

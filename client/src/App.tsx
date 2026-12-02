@@ -24,6 +24,7 @@ import { MobileCreateAppProvider } from "./contexts/MobileCreateAppContext";
 import { isMobileCreateApp, isMobileCreateAllowedPath } from "@/lib/mobileCreateApp";
 import { ThemeProvider } from "./contexts/ThemeContext";
 import { RetellChatWidget } from "@/components/RetellChatWidget";
+import { HelpChat } from "@/components/help/HelpChat";
 
 const NotFound = lazyWithRetry(() => import("@/pages/NotFound"));
 const OnboardingPage = lazyWithRetry(() => import("@/pages/onboarding"));
@@ -474,6 +475,7 @@ function App() {
             <Toaster richColors />
             <Router />
             <RetellChatWidget />
+            <HelpChat />
           </UpgradeProvider>
         </TooltipProvider>
       </ThemeProvider>
