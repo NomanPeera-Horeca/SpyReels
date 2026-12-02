@@ -12,6 +12,12 @@
   color: var(--sr-color-text-disabled);
 }
 
+.caption {
+  margin: 10px 4px -2px;
+  font-size: 13px;
+  color: var(--sr-color-text-tertiary);
+}
+
 .error {
   color: var(--sr-color-status-error-foreground);
   font-weight: 600;

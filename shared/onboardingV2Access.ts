@@ -25,6 +25,7 @@
  *   RESEARCH_V2_MODE     off | internal | new_signups | all   (default off)
  *   SAVED_V2_MODE        off | internal | new_signups | all   (default off)
  *   EXPLORE_LIBRARY_MODE off | internal | new_signups | all   (default off)
+ *   CREATOR_FIRST_MODE   off | internal | new_signups | all   (default off)
  *
  * The simplified sidebar (Figma page 18, approved 2026-11-23) is independent
  * of onboarding: it only changes navigation, never data. The combined Creator
@@ -32,7 +33,9 @@
  * user who also has the new sidebar (its links assume it). The combined Saved
  * page (Saved + Collected, Figma page 19) follows the same rule. TikTok and
  * YouTube creators on Creator Research → Explore (from the library) need the
- * combined Creator Research page.
+ * combined Creator Research page. "Creator first" (Figma page 18, section D,
+ * approved 2026-12-02): someone who signs up with a creator already picked sees
+ * that creator's research before setup; it needs onboarding v2 (setup after).
  *
  * Unknown values fail closed to off.
  */
@@ -45,6 +48,7 @@ export const SIDEBAR_V2_MODE_ENV = "SIDEBAR_V2_MODE";
 export const RESEARCH_V2_MODE_ENV = "RESEARCH_V2_MODE";
 export const SAVED_V2_MODE_ENV = "SAVED_V2_MODE";
 export const EXPLORE_LIBRARY_MODE_ENV = "EXPLORE_LIBRARY_MODE";
+export const CREATOR_FIRST_MODE_ENV = "CREATOR_FIRST_MODE";
 export const EXPERIENCE_V2_INTERNAL_EMAILS_ENV = "EXPERIENCE_V2_INTERNAL_EMAILS";
 export const EXPERIENCE_V2_NEW_SIGNUPS_FROM_ENV = "EXPERIENCE_V2_NEW_SIGNUPS_FROM";
 
@@ -78,6 +82,7 @@ export type ExperienceConfig = {
   researchMode: ExperienceMode;
   savedMode: ExperienceMode;
   exploreLibraryMode: ExperienceMode;
+  creatorFirstMode: ExperienceMode;
   internalEmails: Set<string>;
   newSignupsFrom: Date | null;
 };
@@ -92,6 +97,7 @@ export function readExperienceConfig(
     researchMode: parseExperienceMode(env[RESEARCH_V2_MODE_ENV]),
     savedMode: parseExperienceMode(env[SAVED_V2_MODE_ENV]),
     exploreLibraryMode: parseExperienceMode(env[EXPLORE_LIBRARY_MODE_ENV]),
+    creatorFirstMode: parseExperienceMode(env[CREATOR_FIRST_MODE_ENV]),
     internalEmails: parseEmailAllowlist(env[EXPERIENCE_V2_INTERNAL_EMAILS_ENV]),
     newSignupsFrom: parseCutoff(env[EXPERIENCE_V2_NEW_SIGNUPS_FROM_ENV]),
   };
@@ -114,6 +120,8 @@ export type ExperienceAccess = {
   saved: "legacy" | "v2";
   /** Explore creators: Instagram only, or TikTok + YouTube from the library too (EXPLORE_LIBRARY_MODE). */
   exploreLibrary: boolean;
+  /** Signed up with a creator picked: show that creator before setup (CREATOR_FIRST_MODE). */
+  creatorFirst: boolean;
   /** True for admins and allowlisted testers (used to exclude from analytics). */
   internal: boolean;
 };
@@ -148,7 +156,7 @@ export function resolveExperienceAccess(
   user: ExperienceUser | null,
   cfg: ExperienceConfig
 ): ExperienceAccess {
-  if (!user) return { onboarding: "legacy", home: "research", sidebar: "legacy", research: "legacy", saved: "legacy", exploreLibrary: false, internal: false };
+  if (!user) return { onboarding: "legacy", home: "research", sidebar: "legacy", research: "legacy", saved: "legacy", exploreLibrary: false, creatorFirst: false, internal: false };
   const internal = isInternalUser(user, cfg);
   const onboardingV2 = qualifies(cfg.onboardingMode, user, cfg, internal);
   const homeV2 = onboardingV2 && qualifies(cfg.homeMode, user, cfg, internal);
@@ -156,6 +164,7 @@ export function resolveExperienceAccess(
   const researchV2 = sidebarV2 && qualifies(cfg.researchMode, user, cfg, internal);
   const savedV2 = sidebarV2 && qualifies(cfg.savedMode, user, cfg, internal);
   const exploreLibrary = researchV2 && qualifies(cfg.exploreLibraryMode, user, cfg, internal);
+  const creatorFirst = onboardingV2 && qualifies(cfg.creatorFirstMode, user, cfg, internal);
   return {
     onboarding: onboardingV2 ? "v2" : "legacy",
     home: homeV2 ? "v2" : "research",
@@ -163,6 +172,7 @@ export function resolveExperienceAccess(
     research: researchV2 ? "v2" : "legacy",
     saved: savedV2 ? "v2" : "legacy",
     exploreLibrary,
+    creatorFirst,
     internal,
   };
 }

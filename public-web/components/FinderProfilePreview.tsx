@@ -19,6 +19,8 @@ type FinderProfilePreviewProps = {
   errorId?: string;
   profile?: FinderProfilePreviewData | null;
   testId?: string;
+  /** Small grey line above the card, e.g. "From the video you pasted:". */
+  caption?: string;
   actionLabel?: string;
   privateActionLabel?: string;
   continueAriaLabel?: (username: string) => string;
@@ -43,6 +45,7 @@ export function FinderProfilePreview({
   errorId,
   profile = null,
   testId,
+  caption,
   actionLabel = "Continue →",
   privateActionLabel = "Private account",
   continueAriaLabel,
@@ -56,6 +59,7 @@ export function FinderProfilePreview({
           {error}
         </p>
       ) : null}
+      {profile && caption ? <p className={styles.caption}>{caption}</p> : null}
       {profile ? (
         <button
           type="button"

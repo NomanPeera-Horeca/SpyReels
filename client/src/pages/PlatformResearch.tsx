@@ -18,6 +18,7 @@ import { MIN_SPY_DISPLAY_REELS } from "@shared/spyReelsLimits";
 import { isValidTikTokHandleNormalized, isValidYouTubeHandleNormalized } from "@shared/socialHandles";
 import { resolveFromParamFallback } from "@shared/appNavigation";
 import { useAppBack } from "@/hooks/useAppBack";
+import { FinishSetupBanner } from "@/components/FinishSetupBanner";
 import { trpc } from "@/lib/trpc";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -898,6 +899,7 @@ export default function PlatformResearch({
         <div className="max-w-[1700px] mx-auto px-2 sm:px-0">
           <div className="min-w-0">
             <div className="mb-6 flex flex-col gap-4">
+              <FinishSetupBanner />
               <div className="flex min-w-0 gap-3">
                 <Tooltip content="Back">
                   <Button

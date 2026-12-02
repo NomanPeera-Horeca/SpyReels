@@ -59,3 +59,30 @@ describe("youtube handles", () => {
     expect(isValidYouTubeHandleNormalized("--")).toBe(false);
   });
 });
+
+describe("links to one video (Figma C)", () => {
+  it("never reads reel/p/tv as an Instagram handle", async () => {
+    const { normalizeInstagramHandle, instagramPostShortcode } = await import("./socialHandles");
+    expect(normalizeInstagramHandle("https://www.instagram.com/reel/DGx7pQ2sLm9/")).toBe("");
+    expect(normalizeInstagramHandle("instagram.com/p/DGx7pQ2sLm9?igsh=abc")).toBe("");
+    expect(normalizeInstagramHandle("https://instagram.com/chefana/reel/DGx7pQ2sLm9/")).toBe("");
+    expect(instagramPostShortcode("https://www.instagram.com/reels/DGx7pQ2sLm9/")).toBe("DGx7pQ2sLm9");
+    expect(instagramPostShortcode("https://www.instagram.com/tv/DGx7pQ2sLm9")).toBe("DGx7pQ2sLm9");
+    expect(instagramPostShortcode("https://www.instagram.com/chefana/")).toBeNull();
+  });
+  it("still reads profile and story links", async () => {
+    const { normalizeInstagramHandle } = await import("./socialHandles");
+    expect(normalizeInstagramHandle("https://www.instagram.com/chefana/")).toBe("chefana");
+    expect(normalizeInstagramHandle("https://www.instagram.com/stories/chefana/3312/")).toBe("chefana");
+    expect(normalizeInstagramHandle("@ChefAna")).toBe("chefana");
+  });
+  it("knows which video links name no creator", async () => {
+    const { isVideoLinkWithoutCreator } = await import("./socialHandles");
+    expect(isVideoLinkWithoutCreator("https://www.instagram.com/reel/DGx7pQ2sLm9/")).toBe(true);
+    expect(isVideoLinkWithoutCreator("https://vm.tiktok.com/ZMabc123/")).toBe(true);
+    expect(isVideoLinkWithoutCreator("https://www.youtube.com/shorts/abcDEF12345")).toBe(true);
+    expect(isVideoLinkWithoutCreator("https://youtu.be/abcDEF12345")).toBe(true);
+    expect(isVideoLinkWithoutCreator("https://www.tiktok.com/@chefana/video/7312345678901234567")).toBe(false);
+    expect(isVideoLinkWithoutCreator("@chefana")).toBe(false);
+  });
+});

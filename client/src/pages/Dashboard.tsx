@@ -81,6 +81,7 @@ import { buildRemakeIntentMedia } from "@/lib/remakeIntent";
 import { ONBOARDING_NICHES_BY_SLUG } from "@/data/onboardingNiches";
 import { resolveFromParamFallback } from "@shared/appNavigation";
 import { useAppBack } from "@/hooks/useAppBack";
+import { FinishSetupBanner } from "@/components/FinishSetupBanner";
 import {
   REEL_LIBRARY_INITIAL_VISIBLE,
   REEL_LIBRARY_VISIBLE_STEP,
@@ -1966,6 +1967,7 @@ export default function Dashboard() {
               time stats; the user-scrape flow keeps its condensed header.
               The sort/filter/view-toggle cluster on the right is shared. */}
           <div className="mb-6 flex flex-col gap-4">
+            {!isFeaturedView ? <FinishSetupBanner /> : null}
             {isFeaturedView ? (
               <div className="flex items-start gap-3 min-w-0">
                 <Tooltip content="Back">

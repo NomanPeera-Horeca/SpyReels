@@ -6,10 +6,11 @@ import { trpc } from "@/lib/trpc";
 import { classifyServerQuery } from "@/lib/recovery/classifyServerQuery";
 import { retryRead } from "@/lib/recovery/guards";
 import { useRecoveryBound } from "@/lib/recovery/useRecoveryBound";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useLocation } from "wouter";
 import { parseResearchIntent } from "@shared/researchIntent";
 import { stashResearchHandleForAfterAuth } from "@/lib/researchPendingHandle";
+import { deferOnboardingNow } from "@/lib/creatorFirst";
 import { useExperienceAccess } from "@/lib/experienceAccess";
 import {
   decideOnboardingAccess,
@@ -143,7 +144,7 @@ export default function OnboardingGate({
       : null
   );
 
-  const guide =
+  const wouldGuide =
     experienceReady &&
     legacyKnown &&
     !v2Pending &&
@@ -156,6 +157,16 @@ export default function OnboardingGate({
       progressUnreadable: onboardingStateQuery.isError || progressQuery.isError || entryTimedOut,
       pathname: location,
     }) === "guide";
+  // Creator first (Figma page 18, D): someone who signed up with a creator
+  // picked sees that creator now; setup waits for this visit (banner asks).
+  const deferForCreator = useMemo(
+    () =>
+      wouldGuide
+        ? deferOnboardingNow({ creatorFirst: access.creatorFirst, wouldGuide, pathname: location })
+        : false,
+    [wouldGuide, access.creatorFirst, location]
+  );
+  const guide = wouldGuide && !deferForCreator;
 
   const markEntered = trpc.onboarding.markEntered.useMutation({
     onSuccess: () => {
