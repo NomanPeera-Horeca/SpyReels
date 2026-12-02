@@ -145,6 +145,65 @@ export function normalizePopularQuery(raw: string): string | null {
   return clean;
 }
 
+/*
+ * Search-phrase tuning (production logs Nov 26 - Dec 2): Instagram finds
+ * nothing for business-school wording ("Item placement psychology",
+ * "Margin improvement tactics") or job-seeker searches from autocomplete
+ * ("restaurant operations manager jobs"), and the AI writer repeated the same
+ * empty phrases every few hours. Plain creator wording works ("food cost",
+ * "restaurant management tips").
+ */
+const JARGON = /\b(optimi[sz]ation|optimi[sz]ing|analysis|analytics|tactics|techniques|psychology|improvement|reduction|specifications?|methodology|framework|metrics|kpis?)\b/i;
+const JOB_SEEKER = /\b(jobs?|salary|salaries|careers?|book|books|class|classes|course|courses|degree|certifications?|certificate|internships?|resume|near me|hiring)\b|^how to (become|restaurant)\b/i;
+
+/** True when Instagram is unlikely to have creator Reels for this wording. Pure. */
+export function isUnlikelyInstagramPhrase(query: string): boolean {
+  return JARGON.test(query) || JOB_SEEKER.test(query);
+}
+
+const EMPTY_PHRASE_MS = 7 * 24 * 60 * 60_000;
+const emptyPhrases = new Map<string, number>();
+
+/** Remember a phrase Instagram had no Reels for (skipped for 7 days). */
+export function noteEmptyInstagramPhrase(query: string, now = Date.now()): void {
+  emptyPhrases.set(query.trim().toLowerCase(), now);
+  if (emptyPhrases.size > 2000) emptyPhrases.delete(emptyPhrases.keys().next().value as string);
+}
+
+export function isRecentlyEmptyInstagramPhrase(query: string, now = Date.now()): boolean {
+  const at = emptyPhrases.get(query.trim().toLowerCase());
+  if (at === undefined) return false;
+  if (now - at > EMPTY_PHRASE_MS) {
+    emptyPhrases.delete(query.trim().toLowerCase());
+    return false;
+  }
+  return true;
+}
+
+export function resetEmptyInstagramPhrasesForTests(): void {
+  emptyPhrases.clear();
+}
+
+/**
+ * Phrases to actually search: lower-case, drop jargon / job-seeker wording and
+ * phrases that found nothing in the last 7 days, then fill the freed slots from
+ * the plain-word fallback list. Never more than `count` (same search budget). Pure
+ * apart from the empty-phrase memory.
+ */
+export function tuneInstagramPopularQueries(queries: string[], fallback: string[], count: number, now = Date.now()): string[] {
+  const out: string[] = [];
+  const seen = new Set<string>();
+  const usable = (q: string) => !isUnlikelyInstagramPhrase(q) && !isRecentlyEmptyInstagramPhrase(q, now);
+  for (const raw of [...queries.filter(usable), ...fallback.filter(usable)]) {
+    const q = raw.trim().toLowerCase();
+    if (!q || seen.has(q)) continue;
+    seen.add(q);
+    out.push(q);
+    if (out.length >= count) break;
+  }
+  return out;
+}
+
 export function shouldUseInstagramPopularDiscovery(pillar: string): boolean {
   const clean = pillar.trim();
   return clean !== VIRAL_SEED_POOL_PILLAR && RESTAURANT_PILLARS.has(clean);
@@ -438,8 +497,10 @@ Rules:
 1. Prefer short 2-3 word topic phrases people actually search.
 2. Avoid long descriptive 4-word adjective phrases when a shorter topic phrase exists.
 3. No hashtags. No sentences.
-4. Aim at restaurant/hospitality OPERATOR lessons for the TARGET pillar only, not recipes or entertainment.
-5. Return {"queries":["..."]}.`,
+4. Use the plain words creators put in captions, not business-school wording. Good: "food cost", "menu pricing", "restaurant profit tips", "staff training". Bad (Instagram has no Reels for these): "item placement psychology", "margin improvement tactics", "profit margin optimization", "sales mix analysis".
+5. No job, course or book searches.
+6. Aim at restaurant/hospitality OPERATOR lessons for the TARGET pillar only, not recipes or entertainment.
+7. Return {"queries":["..."]}.`,
         },
       ],
     });
@@ -542,13 +603,19 @@ export async function discoverInstagramPopularFirstCandidates(args: {
     let popularNoResults = 0;
     let rawPosts = 0;
 
-    for (const query of queryGen.queries) {
+    const searchQueries = tuneInstagramPopularQueries(
+      queryGen.queries,
+      fallbackInstagramPopularQueries({ pillar: args.pillar, count: 10 }),
+      queryGen.queries.length
+    );
+    for (const query of searchQueries) {
       if (tracker.count >= tracker.maxCalls) break;
       try {
         const result = await searchInstagramPopular(query);
         popularCalls += 1;
         if (result.noResults) {
           popularNoResults += 1;
+          noteEmptyInstagramPhrase(query);
           continue;
         }
         popularSuccesses += 1;
@@ -583,7 +650,7 @@ export async function discoverInstagramPopularFirstCandidates(args: {
     });
     const selectedCreators = selectInstagramPopularCreators({
       ranked,
-      queries: queryGen.queries,
+      queries: searchQueries,
       maxCreators: Math.min(
         VIRAL_POOL_DEFAULTS.instagramPoolMaxPopularProfileCalls,
         Math.max(0, tracker.maxCalls - tracker.count)
@@ -700,7 +767,7 @@ export async function discoverInstagramPopularFirstCandidates(args: {
     console.info("[viralPosts.popular] instagram_popular_first", {
       pillar: args.pillar,
       niche: args.niche,
-      queries: queryGen.queries,
+      queries: searchQueries,
       popularCalls,
       popularSuccesses,
       popularFailures,
