@@ -40,6 +40,7 @@ type FinderSearchProps = {
   profileErrorId?: string;
   profile?: FinderProfilePreviewData | null;
   profileTestId?: string;
+  profileCaption?: string;
   profileActionLabel?: string;
   profilePrivateActionLabel?: string;
   profileContinueAriaLabel?: (username: string) => string;
@@ -73,6 +74,7 @@ export function FinderSearch({
   profileErrorId,
   profile,
   profileTestId,
+  profileCaption,
   profileActionLabel,
   profilePrivateActionLabel,
   profileContinueAriaLabel,
@@ -103,6 +105,7 @@ export function FinderSearch({
         errorId={profileErrorId}
         profile={profile}
         testId={profileTestId}
+        caption={profileCaption}
         actionLabel={profileActionLabel}
         privateActionLabel={profilePrivateActionLabel}
         continueAriaLabel={profileContinueAriaLabel}

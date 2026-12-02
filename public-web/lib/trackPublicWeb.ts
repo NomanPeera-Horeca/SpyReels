@@ -1,5 +1,6 @@
 export type PublicWebEvent =
   | "viral_finder_profile_searched"
+  | "viral_finder_video_link_pasted"
   | "viral_finder_demo_handle_selected"
   | "viral_finder_reel_selected"
   | "viral_finder_sort_changed"

@@ -100,6 +100,7 @@ describe("resolveExperienceAccess", () => {
       research: "legacy",
       saved: "legacy",
       exploreLibrary: false,
+      creatorFirst: false,
       internal: false,
     });
   });
@@ -171,5 +172,9 @@ describe("TikTok + YouTube on Explore creators (EXPLORE_LIBRARY_MODE)", () => {
   it("needs the combined Creator Research page", () => {
     expect(resolveExperienceAccess(customer, cfg({ EXPLORE_LIBRARY_MODE: "all", SIDEBAR_V2_MODE: "all" })).exploreLibrary).toBe(false);
     expect(resolveExperienceAccess(customer, cfg({ ...on, EXPLORE_LIBRARY_MODE: "all" })).exploreLibrary).toBe(true);
+    // Creator first needs onboarding v2 (setup happens after) and is off by default.
+    expect(resolveExperienceAccess(customer, cfg(on)).creatorFirst).toBe(false);
+    expect(resolveExperienceAccess(customer, cfg({ CREATOR_FIRST_MODE: "all" })).creatorFirst).toBe(false);
+    expect(resolveExperienceAccess(customer, cfg({ ...on, ONBOARDING_V2_MODE: "all", CREATOR_FIRST_MODE: "all" })).creatorFirst).toBe(true);
   });
 });

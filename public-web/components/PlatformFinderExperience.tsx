@@ -5,6 +5,12 @@ import { InstagramMark, TikTokMark, YouTubeMark } from "../../shared/ui/Platform
 import { openHomepageAuth } from "../lib/openHomepageAuth";
 import { trackPublicWeb } from "../lib/trackPublicWeb";
 import { PrimaryButton } from "./PrimaryButton";
+import { trpcQuery } from "../lib/trpcBrowser";
+import {
+  VIDEO_LINK_NOT_CREATOR_MESSAGE,
+  instagramPostShortcode,
+  isVideoLinkWithoutCreator,
+} from "../../shared/socialHandles";
 import { FinderSearch } from "./FinderSearch";
 import { FinderResultsPreview } from "./FinderResultsPreview";
 import type { ResultCardData } from "./ResultCard";
@@ -105,6 +111,50 @@ export function PlatformFinderExperience({
   const [demoError, setDemoError] = useState<string | null>(null);
   const [finderReady, setFinderReady] = useState(false);
 
+  // Someone pasted a link to one video (Figma "C", approved 2026-12-02).
+  // Instagram: find who posted it and show the usual preview for them.
+  // Other video links that name no creator get the usual red message line.
+  const igShortcode = platform === "instagram" ? instagramPostShortcode(input) : null;
+  const videoLinkNoCreator = isVideoLinkWithoutCreator(input);
+  const [linkOwner, setLinkOwner] = useState<string | null>(null);
+  const [linkLookup, setLinkLookup] = useState<"idle" | "loading" | "notfound">("idle");
+
+  useEffect(() => {
+    setLinkOwner(null);
+    if (!igShortcode) {
+      setLinkLookup("idle");
+      return;
+    }
+    setLinkLookup("loading");
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => {
+      trpcQuery<{ found: true; username: string } | { found: false }>(
+        "featured.publicPostOwner",
+        { url: input },
+        { signal: controller.signal }
+      )
+        .then((body) => {
+          if (controller.signal.aborted) return;
+          if (body.found) {
+            setLinkOwner(body.username);
+            setLinkLookup("idle");
+          } else {
+            setLinkLookup("notfound");
+          }
+          trackPublicWeb("viral_finder_video_link_pasted", { platform, found: body.found });
+        })
+        .catch(() => {
+          if (!controller.signal.aborted) setLinkLookup("notfound");
+        });
+    }, 400);
+    return () => {
+      window.clearTimeout(timer);
+      controller.abort();
+    };
+    // input is the link itself; the shortcode decides when to look again.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [igShortcode, platform]);
+
   const onProfileFound = useCallback(
     (body: FinderProfileLookupResult) => {
       trackPublicWeb("viral_finder_profile_searched", {
@@ -131,7 +181,8 @@ export function PlatformFinderExperience({
     setProfileError,
     requestProfileNow,
   } = useFinderProfileLookup({
-    input,
+    // A pasted Instagram video link is looked up as the creator who posted it.
+    input: linkOwner ?? input,
     normalize: search.normalizeHandle,
     isValid: search.validHandle,
     invalidMessage: search.invalidHandleMessage,
@@ -268,6 +319,14 @@ export function PlatformFinderExperience({
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (igShortcode || videoLinkNoCreator) {
+      if (linkOwner && matchingProfile && !matchingProfile.isPrivate) {
+        handoff(matchingProfile.username, "form");
+      } else if (!igShortcode || linkLookup === "notfound") {
+        setProfileError(VIDEO_LINK_NOT_CREATOR_MESSAGE);
+      }
+      return;
+    }
     let handle: string;
     if (platform === "instagram") {
       const nativeValue = String(new FormData(event.currentTarget).get("handle") ?? "");
@@ -318,8 +377,14 @@ export function PlatformFinderExperience({
     : profileLoading
       ? "Checking…"
       : search.submitLabel;
-  const inputInvalid = Boolean(
-    profileError && (!normalizedInput || !search.validHandle(normalizedInput))
+  const videoLinkMessage =
+    (igShortcode && linkLookup === "notfound") || (videoLinkNoCreator && !igShortcode)
+      ? VIDEO_LINK_NOT_CREATOR_MESSAGE
+      : null;
+  const shownError = videoLinkMessage ?? (igShortcode ? null : profileError);
+  const linkLoading = Boolean(igShortcode) && linkLookup === "loading";
+  const inputInvalid = Boolean(videoLinkMessage) || Boolean(
+    !igShortcode && profileError && (!normalizedInput || !search.validHandle(normalizedInput))
   );
   const showPreview = Boolean(activeHandle);
 
@@ -381,7 +446,7 @@ export function PlatformFinderExperience({
             autoComplete: "off",
             ...(search.spellCheck === false ? { spellCheck: false } : {}),
             "aria-describedby":
-              profileError && !profileLoading ? search.profileErrorId : undefined,
+              shownError && !profileLoading ? search.profileErrorId : undefined,
           }}
           action={
             <PrimaryButton
@@ -393,9 +458,10 @@ export function PlatformFinderExperience({
               {submitLabel}
             </PrimaryButton>
           }
-          profileLoading={profileLoading}
-          profileLoadingLabel={search.profileLoadingLabel}
-          profileError={profileError}
+          profileLoading={profileLoading || linkLoading}
+          profileLoadingLabel={linkLoading ? "Finding who posted this video…" : search.profileLoadingLabel}
+          profileError={shownError}
+          profileCaption={linkOwner ? "From the video you pasted:" : undefined}
           profileErrorId={search.profileErrorId}
           profile={
             matchingProfile

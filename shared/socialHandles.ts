@@ -29,8 +29,38 @@ const TIKTOK_HANDLE = /^[a-z0-9._]{2,24}$/i;
  */
 const YOUTUBE_HANDLE = /^[\p{L}\p{N}._\-\u00B7]{2,100}$/u;
 
+/** Message when someone pastes a link to one video instead of a creator (Figma "C", approved 2026-12-02). */
+export const VIDEO_LINK_NOT_CREATOR_MESSAGE =
+  "That's a link to one video. Paste the creator's @username or profile link instead.";
+
+/**
+ * Shortcode of an Instagram post/Reel link ("instagram.com/reel/ABC/",
+ * "/p/ABC", "/tv/ABC", "/reels/ABC"), else null. Pure.
+ */
+export function instagramPostShortcode(raw: string): string | null {
+  const m = raw.trim().match(/instagram\.com\/(?:[^/?#\s]+\/)?(?:reels?|p|tv)\/([A-Za-z0-9_-]{5,})/i);
+  return m ? m[1] : null;
+}
+
+/**
+ * True for a link to one video that does not name its creator in the link:
+ * Instagram posts/Reels, TikTok short links (vm./vt.tiktok.com, /t/), YouTube
+ * Shorts/watch/youtu.be. TikTok "/@name/video/…" names the creator, so false. Pure.
+ */
+export function isVideoLinkWithoutCreator(raw: string): boolean {
+  const t = raw.trim();
+  if (instagramPostShortcode(t)) return true;
+  if (/(?:vm|vt)\.tiktok\.com\/|tiktok\.com\/t\//i.test(t)) return true;
+  if (/youtube\.com\/(?:shorts\/|watch\?)|youtu\.be\//i.test(t)) return true;
+  return false;
+}
+
 export function normalizeInstagramHandle(raw: string): string {
   const trimmed = raw.trim();
+  // A link to one post/Reel names no creator: never read "reel"/"p"/"tv" as a handle.
+  if (instagramPostShortcode(trimmed)) return "";
+  const story = trimmed.match(/instagram\.com\/stories\/([^/?#\s]+)/i);
+  if (story) return story[1].replace(/^@+/, "").trim().toLowerCase();
   const fromUrl = trimmed.match(/instagram\.com\/([^/?#\s]+)/i);
   return (fromUrl ? fromUrl[1] : trimmed).replace(/^@+/, "").trim().toLowerCase();
 }

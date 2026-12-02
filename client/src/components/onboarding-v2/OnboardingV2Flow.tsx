@@ -8,6 +8,7 @@
  * - AI never blocks: every step can be confirmed or skipped at any time.
  * - Internal accounts are excluded from analytics.
  */
+import { clearOnboardingDeferred } from "@/lib/creatorFirst";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useLocation } from "wouter";
 import { toast } from "sonner";
@@ -246,6 +247,7 @@ export default function OnboardingV2Flow() {
     try {
       await complete.mutateAsync();
       track("completed");
+      clearOnboardingDeferred();
       await utils.onboarding.getState.invalidate();
       navigate("/", { replace: true });
     } catch {

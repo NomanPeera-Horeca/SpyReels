@@ -9,6 +9,8 @@ import { getDb, transcriptionViewFromFeaturedReelRow, updateScrapeJob, seedDemoS
 import { fetchProfile } from "../instagram";
 import { ensureProfilePicOnR2 } from "../profilePicR2";
 import { clientIpFromRequest, isPublicIpRateLimited } from "../publicRateLimit";
+import { findInstagramPostOwner } from "../publicPostOwner";
+import { instagramPostShortcode } from "@shared/socialHandles";
 import { reelNicheInputEnum } from "../reelNicheInputEnum";
 import { ensureReelThumbnailOnR2 } from "../reelThumbnailR2";
 import { withAiFormattingRules } from "../utils/aiFormattingRules";
@@ -504,6 +506,25 @@ export const featuredRouter = router({
           writePublicProfilePreviewCache(normalized, payload);
           return payload;
         }
+      }),
+
+    /**
+     * Free Viral Finder: who posted this Instagram video link? (Figma "C",
+     * approved 2026-12-02). Library first, then one capped provider lookup.
+     */
+    publicPostOwner: publicProcedure
+      .input(z.object({ url: z.string().min(1).max(512) }))
+      .query(async ({ ctx, input }) => {
+        const ip = clientIpFromRequest(ctx.req);
+        if (isPublicIpRateLimited(ip)) {
+          throw new TRPCError({
+            code: "TOO_MANY_REQUESTS",
+            message: "Too many requests. Please try again in a minute.",
+          });
+        }
+        const shortcode = instagramPostShortcode(input.url);
+        if (!shortcode) return { found: false as const };
+        return findInstagramPostOwner(shortcode);
       }),
 
     /**
