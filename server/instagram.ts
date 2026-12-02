@@ -2512,6 +2512,8 @@ export type InstagramSearchPost = {
 export type InstagramSearchResult = {
   posts: InstagramSearchPost[];
   rawCount: number;
+  /** The provider answered "nothing found" (HTTP 404) for this query: not an outage. */
+  noResults?: boolean;
 };
 
 function asSearchRecord(value: unknown): Record<string, unknown> {
@@ -2664,6 +2666,10 @@ export async function searchInstagramPopular(
   query: string
 ): Promise<InstagramSearchResult> {
   const { status, data } = await scGet("/v1/instagram/search/popular", { query });
+  // ScrapeCreators answers 404 when no public Reel matches the phrase (e.g. very
+  // specialist wording like "Sales mix management"). That is an empty result,
+  // not a failure (production logs Nov 24 - Dec 2: other phrases succeed).
+  if (status === 404) return { posts: [], rawCount: 0, noResults: true };
   if (status < 200 || status >= 300) {
     throw new Error(`Instagram Popular search failed: HTTP ${status}`);
   }

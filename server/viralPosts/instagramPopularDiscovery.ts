@@ -51,6 +51,8 @@ export type InstagramPopularDiscoveryResult = {
   popularCalls: number;
   popularSuccesses: number;
   popularFailures: number;
+  /** Phrases Instagram had no Reels for (provider 404). Not failures. */
+  popularNoResults: number;
   rawPosts: number;
   uniquePosts: number;
   uniqueCreators: number;
@@ -495,6 +497,7 @@ export async function discoverInstagramPopularFirstCandidates(args: {
     popularCalls: 0,
     popularSuccesses: 0,
     popularFailures: 0,
+    popularNoResults: 0,
     rawPosts: 0,
     uniquePosts: 0,
     uniqueCreators: 0,
@@ -535,6 +538,8 @@ export async function discoverInstagramPopularFirstCandidates(args: {
     let popularCalls = 0;
     let popularSuccesses = 0;
     let popularFailures = 0;
+    /** Phrases Instagram had no Reels for (not errors). */
+    let popularNoResults = 0;
     let rawPosts = 0;
 
     for (const query of queryGen.queries) {
@@ -542,6 +547,10 @@ export async function discoverInstagramPopularFirstCandidates(args: {
       try {
         const result = await searchInstagramPopular(query);
         popularCalls += 1;
+        if (result.noResults) {
+          popularNoResults += 1;
+          continue;
+        }
         popularSuccesses += 1;
         rawPosts += result.rawCount;
         for (const post of result.posts) collected.push({ ...post, query });
@@ -695,6 +704,7 @@ export async function discoverInstagramPopularFirstCandidates(args: {
       popularCalls,
       popularSuccesses,
       popularFailures,
+      popularNoResults,
       profileCalls,
       postDetailCalls,
       totalScCalls,
@@ -714,6 +724,7 @@ export async function discoverInstagramPopularFirstCandidates(args: {
       popularCalls,
       popularSuccesses,
       popularFailures,
+      popularNoResults,
       rawPosts,
       uniquePosts: posts.length,
       uniqueCreators: new Set(
