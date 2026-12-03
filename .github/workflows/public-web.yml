@@ -160,8 +160,8 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
-      # shared/ui/PlatformMarks.tsx is imported from public-web; tsc walks up for
-      # react/jsx-runtime. Use realpath so pnpm's relative .pnpm symlinks resolve.
+      # shared/ui/PlatformMarks.tsx and shared/help/* are imported from public-web; tsc walks up for
+      # react/jsx-runtime and libphonenumber-js. Use realpath so pnpm's relative .pnpm symlinks resolve.
       - name: Link react for shared UI imports
         working-directory: .
         run: |
@@ -172,6 +172,9 @@ jobs:
           ln -sfn "$TYPES" node_modules/@types
           ln -sfn "$REACT" shared/node_modules/react
           ln -sfn "$TYPES" shared/node_modules/@types
+          PHONE="$(realpath public-web/node_modules/libphonenumber-js)"
+          ln -sfn "$PHONE" node_modules/libphonenumber-js
+          ln -sfn "$PHONE" shared/node_modules/libphonenumber-js
           test -f node_modules/react/jsx-runtime.js
           test -f shared/node_modules/react/jsx-runtime.js
 
@@ -404,6 +407,9 @@ jobs:
           ln -sfn "$TYPES" node_modules/@types
           ln -sfn "$REACT" shared/node_modules/react
           ln -sfn "$TYPES" shared/node_modules/@types
+          PHONE="$(realpath public-web/node_modules/libphonenumber-js)"
+          ln -sfn "$PHONE" node_modules/libphonenumber-js
+          ln -sfn "$PHONE" shared/node_modules/libphonenumber-js
           test -f node_modules/react/jsx-runtime.js
           test -f shared/node_modules/react/jsx-runtime.js
 
@@ -523,6 +529,9 @@ jobs:
           ln -sfn "$TYPES" node_modules/@types
           ln -sfn "$REACT" shared/node_modules/react
           ln -sfn "$TYPES" shared/node_modules/@types
+          PHONE="$(realpath public-web/node_modules/libphonenumber-js)"
+          ln -sfn "$PHONE" node_modules/libphonenumber-js
+          ln -sfn "$PHONE" shared/node_modules/libphonenumber-js
           test -f node_modules/react/jsx-runtime.js
           test -f shared/node_modules/react/jsx-runtime.js
 
