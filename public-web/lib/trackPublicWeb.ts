@@ -16,6 +16,7 @@ export type AuthDialogDismissReason = "x" | "backdrop" | "esc";
 
 type PostHogLike = {
   capture: (event: string, properties?: Record<string, unknown>) => void;
+  get_distinct_id?: () => string;
 };
 
 let posthogModule: PostHogLike | null = null;
@@ -84,4 +85,25 @@ export function placementFromMarketingButton(
   if (kind === "final-cta") return "final_cta";
   if (kind === "finder-search") return "search";
   return null;
+}
+
+/** Help chat events (help_chat_*, $ai_metric). Not part of PublicWebEvent's funnel set. */
+export function captureHelpChatEvent(event: string, properties: Record<string, unknown> = {}): void {
+  if (typeof window === "undefined") return;
+  if (!process.env.NEXT_PUBLIC_POSTHOG_TOKEN?.trim()) return;
+  const payload = { ...properties, public_web_renderer: "next" as const, public_web_path: window.location.pathname };
+  if (posthogModule) {
+    posthogModule.capture(event, payload);
+    return;
+  }
+  void loadPostHog().then(posthog => posthog?.capture(event, payload));
+}
+
+/** This browser's PostHog id, so a visitor's help chat links to their session. */
+export function publicWebDistinctId(): string | null {
+  try {
+    return posthogModule?.get_distinct_id?.() ?? null;
+  } catch {
+    return null;
+  }
 }

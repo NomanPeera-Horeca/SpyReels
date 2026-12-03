@@ -7,6 +7,7 @@ import {
   publicWebRobotsMetadata,
 } from "../../shared/publicWebIndexing";
 import PublicAnalytics from "./PublicAnalytics";
+import PublicHelpChat from "../components/help/PublicHelpChat";
 import "./globals.css";
 
 // CSS uses 400, 500, 560, 600, 650, 700, 750, 800, 850, 900.
@@ -45,6 +46,7 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
       <body>
         <PublicAnalytics />
         {children}
+        <PublicHelpChat />
       </body>
     </html>
   );

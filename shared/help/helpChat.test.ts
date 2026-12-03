@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { applyPhoneTyping, phoneProblem } from "./PhoneInput";
+import { applyPhoneTyping, phoneProblem } from "./phoneRules";
 import { flagOf, guessPhoneCountry, searchPhoneCountries } from "./phoneCountries";
 import { helpHiddenOn, historyForServer, isEarlierVisit } from "./helpChatStore";
 

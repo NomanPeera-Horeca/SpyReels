@@ -19,9 +19,9 @@ import {
   saveHelpChat,
   type HelpAction,
   type HelpChatMessage,
-} from "./helpChatStore";
+} from "@shared/help/helpChatStore";
 import { PhoneInput, phoneProblem, type PhoneValue } from "./PhoneInput";
-import { browserPhoneCountry } from "./phoneCountries";
+import { browserPhoneCountry } from "@shared/help/phoneCountries";
 
 const MARK = "/favicon-192.png";
 const MESSAGE_MAX = 2000;
