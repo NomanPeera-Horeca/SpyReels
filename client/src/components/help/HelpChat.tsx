@@ -91,21 +91,21 @@ export function HelpChat() {
     async (all: HelpChatMessage[]) => {
       setTyping(true);
       try {
-        const res = await ask.mutateAsync({ messages: historyForServer(all), page: location });
+        const res = await ask.mutateAsync({ messages: historyForServer(all), page: location, visitorId: posthog?.get_distinct_id?.() ?? null });
         if (res.limited) {
           setMessages(m => [...m, { id: newMessageId(), role: "assistant", content: `You’ve reached today’s ${res.limit} questions. More tomorrow. Need something urgent?`, actions: [{ key: "talk_to_person", label: "Talk to a person", href: "#talk-to-a-person" }], note: true }]);
           return;
         }
         const actions: HelpAction[] = [...res.actions];
         if (res.suggestPerson && !actions.some(a => a.key === "talk_to_person")) actions.push({ key: "talk_to_person", label: "Talk to a person", href: "#talk-to-a-person" });
-        setMessages(m => [...m, { id: newMessageId(), role: "assistant", content: res.text, actions: actions.slice(0, 2) }]);
+        setMessages(m => [...m, { id: res.answerId, role: "assistant", content: res.text, actions: actions.slice(0, 2) }]);
       } catch {
         setMessages(m => [...m, { id: newMessageId(), role: "assistant", content: "I’m having trouble answering right now. You can still reach the team directly.", actions: [{ key: "talk_to_person", label: "Talk to a person", href: "#talk-to-a-person" }], note: true }]);
       } finally {
         setTyping(false);
       }
     },
-    [ask, location]
+    [ask, location, posthog]
   );
 
   const sendQuestion = useCallback(
@@ -133,6 +133,7 @@ export function HelpChat() {
     void sendToServer(next);
   }, [online, messages, sendToServer, typing]);
 
+  const lastAnswerId = useMemo(() => [...messages].reverse().find(m => m.role === "assistant" && !m.note)?.id ?? null, [messages]);
   const lastQuestion = useMemo(() => [...messages].reverse().find(m => m.role === "user")?.content ?? "", [messages]);
 
   const runAction = (a: HelpAction) => {
@@ -199,7 +200,11 @@ export function HelpChat() {
                 setMessages([]);
                 setEarlier(false);
               }}
-              onFeedback={(id, good) => posthog?.capture("help_chat_feedback", { good, message_id: id })}
+              onFeedback={(id, good) => {
+                // Linked to the answer's record in PostHog's AI section.
+                posthog?.capture("$ai_metric", { $ai_trace_id: id, $ai_metric_name: "helpful", $ai_metric_value: good ? 1 : 0 });
+                posthog?.capture("help_chat_feedback", { good, message_id: id, $ai_trace_id: id });
+              }}
             />
           ) : (
             <ContactView
@@ -208,6 +213,7 @@ export function HelpChat() {
               defaultEmail={status.data?.email ?? ""}
               phoneRequired={Boolean(status.data?.phoneRequired)}
               defaultMessage={lastQuestion}
+              lastAnswerId={lastAnswerId}
               transcript={historyForServer(messages)}
               onBack={() => setView("chat")}
               onSent={() => setView("sent")}
@@ -421,6 +427,7 @@ function ContactView(props: {
   defaultEmail: string;
   phoneRequired: boolean;
   defaultMessage: string;
+  lastAnswerId: string | null;
   transcript: Array<{ role: "user" | "assistant"; content: string }>;
   onBack: () => void;
   onSent: () => void;
@@ -456,7 +463,7 @@ function ContactView(props: {
         forceNew: opts.forceNew,
       });
       if (res.ok) {
-        posthog?.capture("help_contact_submitted", { appended: res.appended, has_phone: Boolean(phone.text.trim()) });
+        posthog?.capture("help_contact_submitted", { appended: res.appended, has_phone: Boolean(phone.text.trim()), after_ai_answer: Boolean(props.lastAnswerId), $ai_trace_id: props.lastAnswerId });
         setSent({ id: res.requestId, phone: phone.text.trim() ? `${phone.text}` : null });
         props.onSent();
         return;

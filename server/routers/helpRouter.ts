@@ -21,6 +21,9 @@ import {
   type AccountFacts,
 } from "../help/helpChat";
 import { HELP_MESSAGE_MAX, submitHelpRequest } from "../help/helpContact";
+import { recordHelpGeneration } from "../help/helpTrace";
+import { posthogDistinctIdForUser } from "../analytics/posthogServer";
+import { randomUUID } from "node:crypto";
 
 /** Is the help chat on for this person? Pure apart from env. */
 export function helpChatEnabledFor(user: Pick<User, "role" | "email" | "createdAt"> | null, env: Record<string, string | undefined> = process.env): boolean {
@@ -71,19 +74,41 @@ export const helpRouter = router({
   })),
 
   ask: publicProcedure
-    .input(z.object({ messages: z.array(chatMessage).min(1).max(40), page: z.string().max(200).nullable() }))
+    .input(
+      z.object({
+        messages: z.array(chatMessage).min(1).max(40),
+        page: z.string().max(200).nullable(),
+        /** Browser PostHog id, so a visitor's chat links to their session. */
+        visitorId: z.string().max(200).nullable().optional(),
+      })
+    )
     .mutation(async ({ ctx, input }) => {
       if (!helpChatEnabledFor(ctx.user)) throw new TRPCError({ code: "FORBIDDEN", message: "Help chat is not available." });
       const ip = clientIpFromRequest(ctx.req);
       if (!ctx.user && isPublicIpRateLimited(ip)) throw new TRPCError({ code: "TOO_MANY_REQUESTS", message: "Too many requests. Please try again in a minute." });
       const key = ctx.user ? `u:${ctx.user.id}` : `ip:${ip}`;
       const limit = ctx.user ? HELP_DAILY_LIMIT_SIGNED_IN : HELP_DAILY_LIMIT_VISITOR;
+      const answerId = randomUUID();
+      const trace = {
+        traceId: answerId,
+        distinctId: ctx.user ? posthogDistinctIdForUser(ctx.user.id) : input.visitorId?.trim() || `help-visitor-${ip}`,
+        signedIn: Boolean(ctx.user),
+        page: input.page,
+        history: input.messages,
+      };
       if (!takeHelpQuestion(key, limit)) {
-        return { limited: true as const, limit, text: "", actions: [], suggestPerson: false };
+        recordHelpGeneration({ ...trace, planName: null, answerText: "", actions: [], suggestPerson: false, usage: null, limited: true });
+        return { limited: true as const, limit, answerId, text: "", actions: [], suggestPerson: false };
       }
       const facts = ctx.user ? await accountFacts(ctx.user).catch(() => null) : null;
-      const answer = await askHelp({ messages: input.messages, facts, page: input.page });
-      return { limited: false as const, limit, ...answer };
+      try {
+        const answer = await askHelp({ messages: input.messages, facts, page: input.page });
+        recordHelpGeneration({ ...trace, planName: facts?.planName ?? null, answerText: answer.text, actions: answer.actions, suggestPerson: answer.suggestPerson, usage: answer.usage });
+        return { limited: false as const, limit, answerId, text: answer.text, actions: answer.actions, suggestPerson: answer.suggestPerson };
+      } catch (err) {
+        recordHelpGeneration({ ...trace, planName: facts?.planName ?? null, answerText: "", actions: [], suggestPerson: true, usage: null, error: err instanceof Error ? err.message.slice(0, 300) : "unknown error" });
+        throw err;
+      }
     }),
 
   contact: publicProcedure
