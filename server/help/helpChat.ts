@@ -130,15 +130,20 @@ export function parseHelpAnswer(raw: string, signedIn: boolean): HelpAnswer {
   }
 }
 
+/** What it cost and how long it took, for the PostHog AI record. */
+export type HelpUsage = { model: string; provider: string; inputTokens: number | null; outputTokens: number | null; costUsd: number | null; latencyMs: number };
+
 export async function askHelp(args: {
   messages: HelpMessage[];
   facts: AccountFacts | null;
   page: string | null;
   call?: (system: string, messages: HelpMessage[]) => Promise<string>;
-}): Promise<HelpAnswer> {
+}): Promise<HelpAnswer & { usage: HelpUsage | null; raw: string }> {
   const history = trimHistory(args.messages);
-  if (history.length === 0) return { text: "Ask me anything about SpyReels or your content.", actions: [], suggestPerson: false };
+  if (history.length === 0) return { text: "Ask me anything about SpyReels or your content.", actions: [], suggestPerson: false, usage: null, raw: "" };
   const system = buildHelpSystemPrompt({ facts: args.facts, page: args.page });
+  const started = Date.now();
+  let usage: HelpUsage | null = null;
   const call =
     args.call ??
     (async (sys: string, msgs: HelpMessage[]) => {
@@ -147,9 +152,20 @@ export async function askHelp(args: {
       const res = await client.messages.create({ model: HELP_MODEL, max_tokens: 600, temperature: 0.3, system: sys, messages: msgs });
       const { reportDirectAnthropicUsage } = await import("../_core/llmMeasured");
       reportDirectAnthropicUsage(res, "help_chat_answer");
+      let costUsd: number | null = null;
+      try {
+        const { estimateLlmCost } = await import("../analytics/aiCostModel");
+        costUsd = estimateLlmCost({ model: res.model, inputTokens: res.usage?.input_tokens, outputTokens: res.usage?.output_tokens }).costUsd;
+      } catch {
+        /* cost is optional */
+      }
+      usage = { model: res.model, provider: "anthropic", inputTokens: res.usage?.input_tokens ?? null, outputTokens: res.usage?.output_tokens ?? null, costUsd, latencyMs: 0 };
       const block = res.content.find(b => b.type === "text");
       return block && block.type === "text" ? block.text : "";
     });
   const raw = await call(system, history);
-  return parseHelpAnswer(raw, args.facts !== null);
+  const answer = parseHelpAnswer(raw, args.facts !== null);
+  const latencyMs = Date.now() - started;
+  const finalUsage: HelpUsage = usage ? { ...(usage as HelpUsage), latencyMs } : { model: HELP_MODEL, provider: "anthropic", inputTokens: null, outputTokens: null, costUsd: null, latencyMs };
+  return { ...answer, usage: finalUsage, raw };
 }
