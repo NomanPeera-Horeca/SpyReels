@@ -24,6 +24,19 @@ test.beforeEach(async ({ page }) => {
     failedRequests,
   };
 
+  // The standalone public site has no product API. Answer the help chat's
+  // status check the way the API does when the chat is off, so it doesn't
+  // log a 404 console error.
+  await page.route("**/api/trpc/help.status*", (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({
+        result: { data: { json: { enabled: false, signedIn: false, dailyLimit: 10, phoneRequired: false, email: null } } },
+      }),
+    })
+  );
+
   await page.goto("/features/viral-reel-finder", { waitUntil: "networkidle" });
 });
 

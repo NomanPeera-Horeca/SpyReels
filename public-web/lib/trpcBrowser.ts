@@ -59,6 +59,9 @@ export async function trpcQuery<T>(
     ...init,
   });
   if (!response.headers.get("content-type")?.includes("application/json")) {
+    // Read the body so the request completes (an unread streamed HTML 404
+    // stays open and keeps the page from ever going network-idle).
+    await response.text().catch(() => undefined);
     throw new Error("Request failed. Please try again.");
   }
   const envelope = (await response.json()) as TrpcEnvelope<T>;
@@ -89,6 +92,9 @@ export async function trpcMutate<T>(
     ...init,
   });
   if (!response.headers.get("content-type")?.includes("application/json")) {
+    // Read the body so the request completes (an unread streamed HTML 404
+    // stays open and keeps the page from ever going network-idle).
+    await response.text().catch(() => undefined);
     throw new Error("Request failed. Please try again.");
   }
   const envelope = (await response.json()) as TrpcEnvelope<T>;
