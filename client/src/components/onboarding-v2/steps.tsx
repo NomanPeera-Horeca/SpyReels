@@ -93,9 +93,9 @@ function ChevronLeft() {
 
 /* ---------- Step 1: Where do you post? ---------- */
 
-const RETRYABLE_PLATFORM_ERRORS = new Set<PlatformError>(["timeout", "error", "rate_limited"]);
+const RETRYABLE_PLATFORM_ERRORS = new Set<PlatformError>(["timeout", "error", "rate_limited", "provider_down"]);
 /** When we cannot find or read the account, the "no posts" path becomes the way forward. */
-const NO_PROFILE_ERRORS = new Set<PlatformError>(["not_found", "unavailable", "private"]);
+const NO_PROFILE_ERRORS = new Set<PlatformError>(["not_found", "unavailable", "private", "provider_down"]);
 
 function shownHandle(value: string): string {
   const handle = value.trim().replace(/^@+/, "");
@@ -137,7 +137,9 @@ export function PlatformStep({
   const errorText =
     error === "timeout" && platform
       ? COPY.platform.slow[platform]
-      : error
+      : error === "provider_down" && platform
+        ? COPY.platform.providerDown[platform]
+        : error
         ? COPY.platform.errors[error]
         : undefined;
   const actions = (

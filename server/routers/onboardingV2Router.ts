@@ -8,6 +8,7 @@
  * per lookup and per analysis attempt. Refresh is not exposed here until its
  * allowance is approved.
  */
+import { visibleLookupReason } from "../monitoring/providerOutage";
 import { randomUUID } from "node:crypto";
 import { TRPCError } from "@trpc/server";
 import { z } from "zod";
@@ -168,7 +169,7 @@ export const onboardingV2Router = router({
         deps: productionLookupDeps(),
         warmMedia: true,
       });
-      if (!result.ok) return { ok: false as const, reason: result.reason };
+      if (!result.ok) return { ok: false as const, reason: visibleLookupReason(result.reason, ctx.user) };
       return { ok: true as const, profile: result.profile, typedHandle: parsed.handle };
     }),
 
@@ -186,7 +187,7 @@ export const onboardingV2Router = router({
           deps: productionLookupDeps(),
           warmMedia: true,
         });
-        if (!again.ok) return { ok: false as const, reason: again.reason };
+        if (!again.ok) return { ok: false as const, reason: visibleLookupReason(again.reason, ctx.user) };
         preview = again.profile;
       }
       const { profileId } = await confirmProfile(db, octx(ctx), preview);
@@ -270,7 +271,7 @@ export const onboardingV2Router = router({
           deps: productionLookupDeps(),
           warmMedia: true,
         });
-        if (!again.ok) return { ok: false as const, reason: again.reason };
+        if (!again.ok) return { ok: false as const, reason: visibleLookupReason(again.reason, ctx.user) };
         preview = again.profile;
       }
       const { profileId, copied } = await addLinkedProfile(db, octx(ctx), preview);

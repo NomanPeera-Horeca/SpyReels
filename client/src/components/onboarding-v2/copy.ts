@@ -47,6 +47,17 @@ export const COPY = {
       rate_limited: "Too many lookups. Try again in a few minutes.",
       timeout: "This is taking longer than expected.",
       unavailable: "We can't read this profile right now. You can continue without it.",
+      provider_down:
+        "Lookups are down on our side for a few minutes. Try again shortly, or continue without your profile.",
+    },
+    /** Our data provider is down for everyone (Figma page 22, approved 2026-12-05). */
+    providerDown: {
+      instagram:
+        "Instagram lookups are down on our side for a few minutes. Try again shortly, or continue without your profile.",
+      tiktok:
+        "TikTok lookups are down on our side for a few minutes. Try again shortly, or continue without your profile.",
+      youtube:
+        "YouTube lookups are down on our side for a few minutes. Try again shortly, or continue without your profile.",
     },
     continueWithout: "Continue without my profile",
   },

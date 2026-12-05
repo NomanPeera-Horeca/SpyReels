@@ -14,6 +14,7 @@
  */
 import { AsyncLocalStorage } from "node:async_hooks";
 import { alertOwnerThrottled } from "./monitoring/alerts";
+import { noteProviderOutageStatus } from "./monitoring/providerOutage";
 
 export const SCRAPECREATORS_BUDGET_STATUS = 498;
 /** Same convention as discovery and Viral Posts: 1 credit per request. */
@@ -107,6 +108,7 @@ export function resetScrapeCreatorsCreditStateForTests(): void {
 /** Called by each integration's scGet after the provider answered (or timed out). */
 export function meterScrapeCreatorsResponse(status: number): void {
   noteScrapeCreatorsStatus(status);
+  noteProviderOutageStatus(status);
   const state = storage.getStore();
   if (!state) return;
   const key = String(status);

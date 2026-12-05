@@ -101,6 +101,22 @@ export async function sendOwnerAlertEmail(toEmail: string, kind: string, message
   });
 }
 
+/** Owner email while the data provider is down ("still down" / "back to normal"). */
+export async function sendProviderOutageEmail(toEmail: string, subject: string, lines: string[]) {
+  await getResend().emails.send({
+    from: "SpyReels Alerts <noah.perry@mail.spyreels.ai>",
+    to: toEmail,
+    subject,
+    tags: [{ name: "template", value: "owner_provider_outage" }],
+    html: `
+      <div style="font-family: Inter, Arial, sans-serif; max-width: 600px; margin: 0 auto; color: #111827;">
+        <h2 style="margin: 0 0 16px;">${escapeHtml(subject.replace(/^SpyReels: /, ""))}</h2>
+        ${lines.map(l => `<p style="margin: 0 0 12px; line-height: 1.6;">${escapeHtml(l)}</p>`).join("")}
+      </div>
+    `,
+  });
+}
+
 function escapeHtml(text: string): string {
   return text
     .replace(/&/g, "&amp;")
