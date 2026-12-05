@@ -27,6 +27,8 @@ Research tips:
 - Paste a creator's profile link or @username, not a link to a single video.
 
 Free tools on the public website: Viral Reel Finder (Instagram), TikTok Viral Video Finder, YouTube Shorts Viral Finder, AI script generator and more. They lead into the app.
+- The finders work one creator at a time: paste a public @username or profile/channel link. They have no keyword, topic or caption search.
+- SpyReels has no keyword or text search anywhere, and can't find a video from words or captions someone remembers. Viral Videos is browsed by niche, not searched. Say so plainly; if they later find the creator's name, they can research that creator.
 
 What the assistant can't do: change plans, refunds, payments, account deletion, or fix bugs. For those it offers "Talk to a person" (the team replies by phone or email, usually within 1 business day).
 `.trim();

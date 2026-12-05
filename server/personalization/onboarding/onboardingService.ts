@@ -38,6 +38,7 @@ import {
   isPersonalizationComplete,
   liveItems,
   planDismiss,
+  followToLiveItem,
   planItemEdit,
   resolveResumeStep,
   type ItemRecord,
@@ -666,7 +667,26 @@ export async function editItem(
   itemId: string,
   payload: ItemPayloadByKind[PersonalizationItemKind]
 ): Promise<{ itemId: string }> {
-  const { profile, item } = await itemOfActiveProfile(db, ctx, itemId);
+  const found = await itemOfActiveProfile(db, ctx, itemId);
+  const profile = found.profile;
+  const item = await followToLiveItem(found.item, async previousId => {
+    const [row] = await db
+      .select()
+      .from(personalizationItems)
+      .where(
+        and(
+          eq(personalizationItems.supersedesItemId, previousId),
+          eq(personalizationItems.socialProfileId, profile.id),
+          eq(personalizationItems.workspaceId, ctx.workspaceId)
+        )
+      )
+      .orderBy(desc(personalizationItems.createdAt))
+      .limit(1);
+    return row ? toItemRecord(row) : null;
+  });
+  if (item.status !== "suggested" && item.status !== "confirmed") {
+    throw new TRPCError({ code: "CONFLICT", message: "This value changed. Reload and try again." });
+  }
   const progress = await ensureProgress(db, profile.id, ctx.workspaceId);
   const nextPayload =
     item.kind === "niche"

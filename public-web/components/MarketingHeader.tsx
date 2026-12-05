@@ -168,7 +168,8 @@ export function MarketingHeader() {
       if (summary) {
         const onSummaryPointerUp = (event: PointerEvent) => {
           if (event.pointerType === "mouse") {
-            requestAnimationFrame(() => (event.currentTarget as HTMLElement).blur());
+            // currentTarget is gone once the event finishes, so blur the summary itself.
+            requestAnimationFrame(() => summary.blur());
           }
         };
         summary.addEventListener("pointerup", onSummaryPointerUp);
