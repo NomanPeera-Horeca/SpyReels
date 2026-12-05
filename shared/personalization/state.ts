@@ -455,6 +455,27 @@ export type EditPlan = {
 };
 
 /**
+ * A user can save an edit to an item that an earlier save (a double click, or a
+ * card that still holds the old id) has already replaced. Follow the
+ * "supersedes" links forward to the newest live version so the edit applies
+ * there instead of failing. Returns the start item when there is no newer live
+ * version, for example after a delete.
+ */
+export async function followToLiveItem<T extends { id: string; status: ItemStatus }>(
+  start: T,
+  findSuccessor: (itemId: string) => Promise<T | null>,
+  maxHops = 10
+): Promise<T> {
+  let current = start;
+  for (let hop = 0; hop < maxHops && current.status === "superseded"; hop++) {
+    const next = await findSuccessor(current.id);
+    if (!next) break;
+    current = next;
+  }
+  return LIVE.has(current.status) ? current : start;
+}
+
+/**
  * User edits an item. The old row is marked superseded (kept for history),
  * a new confirmed row is written, and dependent AI suggestions become stale.
  * Nothing is deleted, and analysis runs are never touched.

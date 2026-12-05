@@ -69,3 +69,11 @@ describe("switch HELP_CHAT_MODE", () => {
     expect(helpChatEnabledFor(null, { HELP_CHAT_MODE: "all" })).toBe(true);
   });
 });
+
+describe("guide facts", () => {
+  it("tells the assistant there is no keyword or text search", () => {
+    const prompt = buildHelpSystemPrompt({ facts: null, page: null });
+    expect(prompt).toContain("no keyword or text search anywhere");
+    expect(prompt).toContain("one creator at a time");
+  });
+});
