@@ -352,7 +352,9 @@ describe("classifyLookupError", () => {
     expect(classifyLookupError(new Error("YouTube rate limit reached. Please wait."))).toBe("rate_limited");
     expect(classifyLookupError(new InstagramPrivateAccountError("a"))).toBe("private");
     expect(classifyLookupError(new Error('Channel "@x" not found'))).toBe("not_found");
-    expect(classifyLookupError(new Error("HTTP 500"))).toBe("error");
+    // The provider failing for everyone is its own reason (shown only when PROVIDER_OUTAGE_MODE is on).
+    expect(classifyLookupError(new Error("HTTP 500"))).toBe("provider_down");
+    expect(classifyLookupError(new Error("HTTP 418"))).toBe("error");
     expect(classifyLookupError(new InstagramProviderError("a", { httpStatus: 403, detail: "http_403" }))).toBe("unavailable");
   });
 });

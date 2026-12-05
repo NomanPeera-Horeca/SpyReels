@@ -64,7 +64,9 @@ export type ProfileLookupFailure =
   | "rate_limited"
   | "timeout"
   /** The provider is refused for this account (HTTP 403). Retrying will not help. */
-  | "unavailable";
+  | "unavailable"
+  /** The provider is down for everyone (402 out of credits, or 500/502/503). */
+  | "provider_down";
 
 export type ProfileLookupResult =
   | { ok: true; profile: PublicProfilePreview; meter: ScrapeCreatorsMeterReport }
