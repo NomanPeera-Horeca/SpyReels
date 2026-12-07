@@ -8,6 +8,7 @@
  * per lookup and per analysis attempt. Refresh is not exposed here until its
  * allowance is approved.
  */
+import { captureOnboardingSnapshot } from "../personalization/onboarding/qualitySnapshot";
 import { visibleLookupReason } from "../monitoring/providerOutage";
 import { randomUUID } from "node:crypto";
 import { TRPCError } from "@trpc/server";
@@ -418,7 +419,10 @@ export const onboardingV2Router = router({
     ),
 
   complete: v2Procedure.mutation(async ({ ctx }) => {
-    const result = await completeOnboarding(await requireDb(), octx(ctx));
+    const db = await requireDb();
+    const result = await completeOnboarding(db, octx(ctx));
+    // QUALITY_TRACKING=on: what the AI suggested vs what the creator kept. Never awaited.
+    void captureOnboardingSnapshot(db, { userId: ctx.user.id, workspaceId: octx(ctx).workspaceId, profileId: result.profileId });
     // Match this creator to library topics now, so Home's first visit has
     // videos and creators instead of waiting for the worker's next cycle.
     // Never awaited and never fails the request.

@@ -117,6 +117,28 @@ export async function sendProviderOutageEmail(toEmail: string, subject: string, 
   });
 }
 
+/** Plain report to the owner (weekly quality review). Lines starting with two spaces are shown indented. */
+export async function sendOwnerReportEmail(toEmail: string, subject: string, lines: string[]) {
+  await getResend().emails.send({
+    from: "SpyReels Alerts <noah.perry@mail.spyreels.ai>",
+    to: toEmail,
+    subject,
+    tags: [{ name: "template", value: "owner_quality_report" }],
+    html: `
+      <div style="font-family: Inter, Arial, sans-serif; max-width: 640px; margin: 0 auto; color: #111827;">
+        <h2 style="margin: 0 0 16px;">${escapeHtml(subject.replace(/^SpyReels: /, ""))}</h2>
+        ${lines
+          .map(l =>
+            l.startsWith("  ")
+              ? `<p style="margin: 0 0 6px 20px; line-height: 1.5; color: #4b5563;">${escapeHtml(l.trim())}</p>`
+              : `<p style="margin: 12px 0 8px; line-height: 1.6;">${escapeHtml(l)}</p>`
+          )
+          .join("")}
+      </div>
+    `,
+  });
+}
+
 function escapeHtml(text: string): string {
   return text
     .replace(/&/g, "&amp;")

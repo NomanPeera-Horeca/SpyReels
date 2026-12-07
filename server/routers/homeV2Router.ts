@@ -36,6 +36,7 @@ import { loadProvenIdeas, ownWinnersEnabled, profileHandles } from "../viralPost
 import { combineProfilesEnabled, siblingProfileIds } from "../viralPosts/combinedProfile";
 import { pillarIdeasForProfile, searchIdeasForProfile } from "../viralPosts/searchIdeas";
 import { writtenIdeasForProfile } from "../viralPosts/homeIdeas";
+import { noteHomeIdeasShown } from "../quality/qualityTracking";
 import { relevanceTiersEnabled } from "../viralPosts/relevanceHome";
 
 export const HOME_VIDEO_LIMIT = 4;
@@ -169,11 +170,26 @@ export const homeV2Router = router({
       // the writer has nothing.
       const written = await writtenIdeasForProfile({ socialProfileId: c.socialProfileId, limit: 3 });
       const pillarIdeas = written.length ? written : await pillarIdeasForProfile({ socialProfileId: c.socialProfileId, limit: 3 });
+      noteHomeIdeasShown({
+        userId: ctx.user.id,
+        profileId: c.socialProfileId,
+        source: written.length ? "written" : "pillar_subtopics",
+        ideas: pillarIdeas.map(i => ({ text: i.label, pillar: i.pillarTitle })),
+      });
       return { ideas: [], pillarIdeas };
     }
     const ideas = await searchIdeasForProfile({ socialProfileId: c.socialProfileId, limit: 4 });
     // A new or very specific niche has no search phrases yet: offer the creator's own pillar sub-topics meanwhile.
     const pillarIdeas = ideas.length < 4 ? await pillarIdeasForProfile({ socialProfileId: c.socialProfileId, limit: 4 - ideas.length }) : [];
+    noteHomeIdeasShown({
+      userId: ctx.user.id,
+      profileId: c.socialProfileId,
+      source: "search_phrases",
+      ideas: [
+        ...ideas.map(i => ({ text: i.title, pillar: i.topicLabel, demand: i.demand })),
+        ...pillarIdeas.map(i => ({ text: i.label, pillar: i.pillarTitle })),
+      ],
+    });
     return { ideas, pillarIdeas };
   }),
 
