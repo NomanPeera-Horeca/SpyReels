@@ -6,6 +6,7 @@ import {
   signupHeadlineForCreator,
   type SignupCreatorPlatform,
 } from "../lib/signupCreatorContext";
+import type { SimpleSignupContext } from "../lib/openHomepageAuth";
 import styles from "./HomepageAuthDialog.module.css";
 
 type AuthMode = "login" | "signup" | "forgot";
@@ -109,6 +110,7 @@ export function HomepageAuthDialog({
   returnTo = "/research",
   creatorHandle = null,
   creatorPlatform = null,
+  simple = null,
 }: {
   open: boolean;
   onOpenChange: (open: boolean, meta?: AuthDialogCloseMeta) => void;
@@ -116,6 +118,8 @@ export function HomepageAuthDialog({
   returnTo?: string;
   creatorHandle?: string | null;
   creatorPlatform?: SignupCreatorPlatform | null;
+  /** Simpler sign-up box from the finder pages (Figma page 23, "#3"). */
+  simple?: SimpleSignupContext | null;
 }) {
   const [authMode, setAuthMode] = useState<AuthMode>(defaultMode);
   const [authEmail, setAuthEmail] = useState("");
@@ -124,11 +128,13 @@ export function HomepageAuthDialog({
   const [authError, setAuthError] = useState("");
   const [authLoading, setAuthLoading] = useState(false);
   const [showAuthPassword, setShowAuthPassword] = useState(false);
+  const [showEmail, setShowEmail] = useState(false);
 
   useEffect(() => {
     if (!open) return;
     setAuthMode(defaultMode);
     setAuthError("");
+    setShowEmail(false);
   }, [defaultMode, open]);
 
   useEffect(() => {
@@ -227,6 +233,41 @@ export function HomepageAuthDialog({
     } finally {
       setAuthLoading(false);
     }
+  }
+
+  const cleanHandle = creatorHandle?.replace(/^@+/, "").trim() || null;
+  if (simple && cleanHandle && !isForgot) {
+    return (
+      <SimpleAuthSheet
+        handle={cleanHandle}
+        platform={creatorPlatform}
+        simple={simple}
+        isSignup={isSignup}
+        showEmail={showEmail || isLogin}
+        onShowEmail={setShowEmail}
+        onMode={(mode) => {
+          setAuthError("");
+          setAuthMode(mode);
+        }}
+        onClose={(reason) => onOpenChange(false, { reason })}
+        onGoogle={() => {
+          window.location.href = googleAuthUrl(returnTo);
+        }}
+        email={authEmail}
+        password={authPassword}
+        onEmail={setAuthEmail}
+        onPassword={setAuthPassword}
+        showPassword={showAuthPassword}
+        onTogglePassword={() => setShowAuthPassword((value) => !value)}
+        error={authError}
+        loading={authLoading}
+        onSubmit={() => void handleEmailAuth()}
+        onForgot={() => {
+          setAuthError("");
+          setAuthMode("forgot");
+        }}
+      />
+    );
   }
 
   return (
@@ -439,6 +480,181 @@ export function HomepageAuthDialog({
             </div>
           </div>
         </aside>
+      </div>
+    </div>
+  );
+}
+
+function simpleNoun(platform: SignupCreatorPlatform | null | undefined): string {
+  if (platform === "tiktok") return "TikToks";
+  if (platform === "youtube") return "Shorts";
+  return "Reels";
+}
+
+/** Phone: bottom sheet. Tablet and desktop: centered 460px box with a close button. */
+function SimpleAuthSheet(props: {
+  handle: string;
+  platform: SignupCreatorPlatform | null | undefined;
+  simple: SimpleSignupContext;
+  isSignup: boolean;
+  showEmail: boolean;
+  onShowEmail: (show: boolean) => void;
+  onMode: (mode: "login" | "signup") => void;
+  onClose: (reason: AuthDialogCloseMeta["reason"]) => void;
+  onGoogle: () => void;
+  email: string;
+  password: string;
+  onEmail: (value: string) => void;
+  onPassword: (value: string) => void;
+  showPassword: boolean;
+  onTogglePassword: () => void;
+  error: string;
+  loading: boolean;
+  onSubmit: () => void;
+  onForgot: () => void;
+}) {
+  const { handle, isSignup, showEmail } = props;
+  const noun = simpleNoun(props.platform);
+  const title = isSignup ? `See all of @${handle}'s viral ${noun} — free` : "Welcome back";
+  const subtitle = isSignup
+    ? "Remake any of them in your voice. No credit card."
+    : `Log in to see @${handle}'s viral ${noun}.`;
+
+  return (
+    <div
+      className={`${styles.overlay} ${styles.simpleOverlay}`}
+      role="presentation"
+      onClick={(event) => {
+        if (event.target === event.currentTarget) props.onClose("backdrop");
+      }}
+    >
+      <div
+        className={styles.simpleSheet}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="homepage-auth-title"
+        data-testid="simple-signup-sheet"
+      >
+        <span className={styles.simpleGrabber} aria-hidden="true" />
+        <button
+          type="button"
+          className={`${styles.close} ${styles.simpleClose}`}
+          aria-label="Close"
+          onClick={() => props.onClose("x")}
+        >
+          ×
+        </button>
+
+        <div className={styles.simpleCreator}>
+          {props.simple.avatarUrl ? (
+            <img className={styles.simpleAvatar} src={props.simple.avatarUrl} alt="" referrerPolicy="no-referrer" />
+          ) : (
+            <span className={styles.simpleAvatar} aria-hidden="true" />
+          )}
+          <span>
+            <strong>@{handle}</strong>
+            {props.simple.foundLabel ? <small>{props.simple.foundLabel}</small> : null}
+          </span>
+        </div>
+
+        <h2 id="homepage-auth-title" className={styles.simpleTitle}>
+          {title}
+        </h2>
+        <p className={styles.simpleSubtitle}>{subtitle}</p>
+
+        {!showEmail ? (
+          <>
+            <button type="button" className={styles.simpleGoogle} onClick={props.onGoogle}>
+              <span className={styles.simpleGoogleMark}>
+                <img src="https://www.google.com/favicon.ico" alt="" />
+              </span>
+              Continue with Google
+            </button>
+            <button type="button" className={styles.simpleLink} onClick={() => props.onShowEmail(true)}>
+              Use email instead
+            </button>
+          </>
+        ) : (
+          <form
+            className={styles.simpleForm}
+            onSubmit={(event) => {
+              event.preventDefault();
+              props.onSubmit();
+            }}
+          >
+            <label className={styles.label}>
+              <span>Email</span>
+              <input
+                className={styles.input}
+                type="email"
+                placeholder="you@example.com"
+                value={props.email}
+                onChange={(event) => props.onEmail(event.target.value)}
+                autoComplete="email"
+                autoFocus
+              />
+            </label>
+            <label className={styles.label}>
+              <span>Password</span>
+              <div className={styles.passwordWrap}>
+                <input
+                  type={props.showPassword ? "text" : "password"}
+                  placeholder="••••••••"
+                  value={props.password}
+                  onChange={(event) => props.onPassword(event.target.value)}
+                  autoComplete={isSignup ? "new-password" : "current-password"}
+                />
+                <button
+                  type="button"
+                  className={styles.togglePassword}
+                  aria-label={props.showPassword ? "Hide password" : "Show password"}
+                  onClick={props.onTogglePassword}
+                >
+                  {props.showPassword ? "Hide" : "Show"}
+                </button>
+              </div>
+            </label>
+            {!isSignup ? (
+              <div className={styles.forgotRow}>
+                <button type="button" onClick={props.onForgot}>
+                  Forgot password?
+                </button>
+              </div>
+            ) : null}
+            {props.error ? <p className={styles.error}>{props.error}</p> : null}
+            <button type="submit" className={styles.simpleSubmit} disabled={props.loading}>
+              {props.loading ? "Please wait..." : isSignup ? "Create free account" : "Log in"}
+            </button>
+            <button
+              type="button"
+              className={styles.simpleLink}
+              onClick={() => {
+                props.onShowEmail(false);
+                if (!isSignup) props.onMode("signup");
+              }}
+            >
+              ← Back to Google sign-in
+            </button>
+          </form>
+        )}
+
+        <p className={styles.simpleSwitch}>
+          {isSignup ? (
+            <>
+              Already have an account?{" "}
+              <button type="button" onClick={() => props.onMode("login")}>
+                Log in
+              </button>
+            </>
+          ) : (
+            <>
+              New here?{" "}
+              <button type="button" onClick={() => props.onMode("signup")}>
+                Create a free account
+              </button>
+            </>
+          )}
+        </p>
       </div>
     </div>
   );

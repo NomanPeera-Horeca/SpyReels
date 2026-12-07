@@ -6,6 +6,8 @@ export type PublicWebEvent =
   | "viral_finder_sort_changed"
   | "viral_finder_research_cta_clicked"
   | "viral_finder_app_handoff"
+  | "viral_finder_preview_shown"
+  | "viral_finder_preview_fallback"
   | "cta_clicked"
   | "auth_dialog_opened"
   | "auth_dialog_dismissed";

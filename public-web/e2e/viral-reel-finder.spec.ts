@@ -37,8 +37,45 @@ test.beforeEach(async ({ page }) => {
     })
   );
 
+  // Results before sign-up is off unless a test turns it on.
+  await page.route("**/api/trpc/finderPreview.creatorTopVideos*", (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({ result: { data: { json: { status: "off", simpleSignup: false } } } }),
+    })
+  );
+
   await page.goto("/features/viral-reel-finder", { waitUntil: "networkidle" });
 });
+
+async function mockProfile(page: Page, username: string) {
+  await page.route("**/api/trpc/featured.publicProfilePreview?input=*", (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({
+        result: {
+          data: {
+            json: {
+              found: true,
+              username,
+              fullName: "Chef Ana",
+              biography: "Creator",
+              profilePicUrl: "",
+              followerCount: 1200,
+              followingCount: 150,
+              postCount: 40,
+              isVerified: false,
+              isPrivate: false,
+              category: "",
+            },
+          },
+        },
+      }),
+    })
+  );
+}
 
 test("first paint asks for one account before showing Reels", async ({ page }) => {
   await expect(page.getByRole("heading", { level: 1 })).toContainText(
@@ -216,4 +253,83 @@ test("research CTA hands a confirmed Instagram account to the real app", async (
   expect(target.searchParams.get("auth")).toBe("signup");
   expect(target.searchParams.get("returnTo")).toBe("/research?creator=noman_peera&start=1");
   expect(target.searchParams.has("researchHandle")).toBe(false);
+});
+
+test("with the switch on, shows a creator's top 3 Reels before sign-up, then the simpler sign-up box", async ({ page }) => {
+  await mockProfile(page, "chefana");
+  await page.unroute("**/api/trpc/finderPreview.creatorTopVideos*");
+  await page.route("**/api/trpc/finderPreview.creatorTopVideos*", (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({
+        result: {
+          data: {
+            json: {
+              status: "ok",
+              platform: "instagram",
+              handle: "chefana",
+              totalCount: 30,
+              source: "live",
+              simpleSignup: true,
+              visible: [1, 2, 3].map((n) => ({
+                id: `r${n}`,
+                caption: `Viral recipe ${n}`,
+                thumbnailUrl: null,
+                viewCount: 2_000_000 / n,
+                engagementRate: 2.5,
+              })),
+              locked: [4, 5, 6].map((n) => ({ id: `r${n}`, thumbnailUrl: null })),
+            },
+          },
+        },
+      }),
+    })
+  );
+
+  await page.getByLabel("Instagram username or profile link").fill("chefana");
+  await page.getByTestId("confirmed-instagram-profile").click();
+
+  const gate = page.getByTestId("finder-preview-gate");
+  await expect(gate).toBeVisible();
+  await expect(gate).toContainText("27 more viral Reels from @chefana");
+  await expect(page.getByTestId("reel-card")).toHaveCount(3);
+  await expect(page.getByText("Viral recipe 1")).toBeVisible();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+
+  await gate.getByRole("button", { name: "See all 30 free →" }).click();
+  const sheet = page.getByTestId("simple-signup-sheet");
+  await expect(sheet).toBeVisible();
+  await expect(sheet.getByRole("heading")).toHaveText("See all of @chefana's viral Reels — free");
+  await expect(sheet).toContainText("30 viral Reels found");
+  await expect(sheet.getByRole("button", { name: "Continue with Google" })).toBeVisible();
+  await expect(sheet.getByLabel("Email")).toHaveCount(0);
+
+  await sheet.getByRole("button", { name: "Use email instead" }).click();
+  await expect(sheet.getByLabel("Email")).toBeVisible();
+  await sheet.getByRole("button", { name: "← Back to Google sign-in" }).click();
+  await expect(sheet.getByLabel("Email")).toHaveCount(0);
+
+  const target = new URL(page.url());
+  expect(target.searchParams.get("returnTo")).toBe("/research?creator=chefana&start=1");
+});
+
+test("when the daily limit is reached, goes straight to sign-up as before", async ({ page }, testInfo) => {
+  test.skip(testInfo.project.name !== "desktop-1440", "Flow is viewport-independent");
+  await mockProfile(page, "chefana");
+  await page.unroute("**/api/trpc/finderPreview.creatorTopVideos*");
+  await page.route("**/api/trpc/finderPreview.creatorTopVideos*", (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({ result: { data: { json: { status: "limit", simpleSignup: false } } } }),
+    })
+  );
+
+  await page.getByLabel("Instagram username or profile link").fill("chefana");
+  await page.getByTestId("confirmed-instagram-profile").click();
+  await expect(
+    page.getByRole("dialog", { name: "Create your free account to remake @chefana's best Reel" })
+  ).toBeVisible();
+  await expect(page.getByTestId("finder-preview-gate")).toHaveCount(0);
 });

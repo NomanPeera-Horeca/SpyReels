@@ -1,8 +1,16 @@
 import { stashAuthReturnTo } from "./signupCreatorContext";
 
+/** Simpler sign-up box (Figma page 23, "#3"); only the finder pages pass it, when the server switch is on. */
+export type SimpleSignupContext = {
+  avatarUrl?: string | null;
+  /** e.g. "30 viral Reels found" */
+  foundLabel?: string | null;
+};
+
 export type HomepageAuthOpenDetail = {
   mode: "login" | "signup";
   returnTo: string;
+  simple?: SimpleSignupContext | null;
 };
 
 type Listener = (detail: HomepageAuthOpenDetail) => void;
@@ -32,6 +40,6 @@ export function openHomepageAuth(detail: HomepageAuthOpenDetail): void {
   }
 
   for (const listener of listeners) {
-    listener({ mode: detail.mode, returnTo });
+    listener({ mode: detail.mode, returnTo, simple: detail.simple ?? null });
   }
 }
