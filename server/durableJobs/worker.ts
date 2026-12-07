@@ -278,6 +278,25 @@ function startOwnAccountResearch(): void {
 
 startOwnAccountResearch();
 
+/**
+ * Daily AI quality review (QUALITY_REVIEW=on; off by default): every hour,
+ * review yesterday's sample once after 06:00 UTC; Mondays also email the
+ * owner the week. See server/quality/dailyReview.ts.
+ */
+function startQualityReview(): void {
+  if ((process.env.QUALITY_REVIEW ?? "").trim().toLowerCase() !== "on") return;
+  const tick = () => {
+    if (draining) return;
+    void import("../quality/dailyReview")
+      .then(m => m.maybeRunDailyQualityReview())
+      .catch(error => console.error("[quality] tick failed", error));
+  };
+  setInterval(tick, 60 * 60_000);
+  setTimeout(tick, 5 * 60_000);
+}
+
+startQualityReview();
+
 process.on("SIGTERM", () => startDrain("SIGTERM"));
 process.on("SIGINT", () => startDrain("SIGINT"));
 
