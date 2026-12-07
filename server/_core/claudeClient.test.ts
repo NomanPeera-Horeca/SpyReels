@@ -9,7 +9,9 @@ vi.mock("@anthropic-ai/sdk", () => ({
 vi.mock("../monitoring/alerts", () => ({ alertOwnerThrottled: vi.fn() }));
 
 import {
+  callerHint,
   cleanRequestText,
+  describeClaudeFailure,
   claudeOutOfCredit,
   claudeUnavailable,
   createClaudeClient,
@@ -74,6 +76,51 @@ describe("claudeClient backup", () => {
     create.mockRejectedValue(Object.assign(new Error("400 bad request"), { status: 400 }));
     await expect(createClaudeClient().messages.create({ model: "m", max_tokens: 10, messages: [{ role: "user", content: "hi" }] })).rejects.toThrow("bad request");
     expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("logs the real Claude error, model and caller when a call fails, without request text", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    create.mockRejectedValue(creditError);
+    fetchMock.mockImplementation(async () => openAiOk("backup"));
+    await createClaudeClient().messages.create({ model: "claude-haiku-x", max_tokens: 10, messages: [{ role: "user", content: "secret prompt" }] });
+    const call = warn.mock.calls.find(c => c[0] === "[claude] call_failed");
+    expect(call?.[1]).toMatchObject({ model: "claude-haiku-x", status: 400, treatedAsCredit: true });
+    expect(String((call?.[1] as { message: string }).message)).toContain("credit balance is too low");
+    expect(JSON.stringify(call?.[1])).not.toContain("secret prompt");
+    warn.mockRestore();
+  });
+
+  it("does not log request mistakes that are not sent to the backup", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    create.mockRejectedValue(Object.assign(new Error("400 bad request"), { status: 400 }));
+    await expect(createClaudeClient().messages.create({ model: "m", max_tokens: 10, messages: [{ role: "user", content: "hi" }] })).rejects.toThrow();
+    expect(warn.mock.calls.some(c => c[0] === "[claude] call_failed")).toBe(false);
+    warn.mockRestore();
+  });
+
+  it("describes a failure with the API error type and request id", () => {
+    const err = Object.assign(new Error("400 billing issue"), { status: 400, requestID: "req_1", error: { error: { type: "invalid_request_error" } } });
+    expect(describeClaudeFailure(err, { model: "m" }, "a.ts:1")).toEqual({
+      model: "m",
+      status: 400,
+      errorType: "invalid_request_error",
+      treatedAsCredit: true,
+      message: "400 billing issue",
+      requestId: "req_1",
+      caller: "a.ts:1",
+    });
+  });
+
+  it("names the calling file and line, skipping this client and libraries", () => {
+    const stack = [
+      "Error",
+      "    at wrapped (/app/server/_core/claudeClient.ts:240:22)",
+      "    at scoreRelevance (/app/server/viralPosts/pool.ts:88:15)",
+      "    at /app/node_modules/x/index.js:1:1",
+      "    at refreshPool (/app/server/viralPosts/refresh.ts:12:3)",
+    ].join("\n");
+    expect(callerHint(stack)).toBe("pool.ts:88 < refresh.ts:12");
+    expect(callerHint(undefined)).toBe("unknown");
   });
 
   it("decides which errors go to the backup", () => {
