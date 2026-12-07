@@ -74,6 +74,43 @@ export function shouldUseBackup(err: unknown): boolean {
   return false;
 }
 
+/**
+ * Where a Claude call came from: the first few stack lines outside this file,
+ * shortened to file:line. Lets a failure log name the job that made the call.
+ */
+export function callerHint(stack: string | undefined): string {
+  if (!stack) return "unknown";
+  const frames = stack
+    .split("\n")
+    .slice(1)
+    .map(l => l.trim())
+    .filter(l => l.startsWith("at ") && !l.includes("_core/claudeClient.ts") && !l.includes("node:internal") && !l.includes("node_modules"))
+    .map(l => {
+      const m = l.match(/([^/\\(]+:\d+):\d+\)?$/);
+      return m ? m[1] : l.slice(3, 80);
+    });
+  return frames.slice(0, 3).join(" < ") || "unknown";
+}
+
+/**
+ * What to log when Claude refuses a call: enough to tell a real credit
+ * problem from a different 400 that only looks like one. No request text.
+ * Pure; exported for tests.
+ */
+export function describeClaudeFailure(err: unknown, params: Record<string, unknown>, caller: string): Record<string, unknown> {
+  const e = err as { requestID?: unknown; error?: { error?: { type?: unknown } } };
+  const type = e?.error?.error?.type;
+  return {
+    model: typeof params.model === "string" ? params.model : "unknown",
+    status: errorStatus(err) ?? "none",
+    errorType: typeof type === "string" ? type : "unknown",
+    treatedAsCredit: isCreditError(err),
+    message: errorText(err).slice(0, 300),
+    requestId: typeof e?.requestID === "string" ? e.requestID : null,
+    caller,
+  };
+}
+
 function noteCreditError(): void {
   const first = !claudeOutOfCredit();
   lastOutOfCreditAt = Date.now();
@@ -228,6 +265,7 @@ export function createClaudeClient(opts: ConstructorParameters<typeof Anthropic>
       messages: cleanRequestText(rawParams.messages),
     };
     if (params.stream) return original(params, options);
+    const callStack = new Error().stack;
     const backupReady = openAiFallbackAvailable();
     // While Claude is out of credit, go straight to the backup (no wasted call).
     if (backupReady && claudeOutOfCredit()) {
@@ -243,6 +281,9 @@ export function createClaudeClient(opts: ConstructorParameters<typeof Anthropic>
       lastOutOfCreditAt = null; // Claude answered: credit is back
       return out;
     } catch (err) {
+      if (isCreditError(err) || shouldUseBackup(err)) {
+        console.warn("[claude] call_failed", describeClaudeFailure(err, params, callerHint(callStack)));
+      }
       if (isCreditError(err)) noteCreditError();
       if (!backupReady || !shouldUseBackup(err)) throw err;
       try {
