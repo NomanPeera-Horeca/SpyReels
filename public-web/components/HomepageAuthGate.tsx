@@ -8,7 +8,7 @@ import {
   readStashedAuthReturnTo,
   stashAuthReturnTo,
 } from "../lib/signupCreatorContext";
-import { subscribeHomepageAuthOpen } from "../lib/openHomepageAuth";
+import { subscribeHomepageAuthOpen, type SimpleSignupContext } from "../lib/openHomepageAuth";
 import {
   trackPublicWeb,
   type AuthDialogDismissReason,
@@ -39,6 +39,7 @@ function HomepageAuthGateInner() {
   const [open, setOpen] = useState(Boolean(authFromUrl));
   const [mode, setMode] = useState<"login" | "signup">(authFromUrl ?? "signup");
   const [returnTo, setReturnTo] = useState(() => resolveReturnTo(returnToRaw));
+  const [simple, setSimple] = useState<SimpleSignupContext | null>(null);
   const openedForAuthRef = useRef<string | null>(null);
 
   const creator = creatorContextFromReturnTo(returnTo);
@@ -47,6 +48,7 @@ function HomepageAuthGateInner() {
     return subscribeHomepageAuthOpen((detail) => {
       setMode(detail.mode);
       setReturnTo(detail.returnTo);
+      setSimple(detail.simple ?? null);
       setOpen(true);
     });
   }, []);
@@ -54,6 +56,7 @@ function HomepageAuthGateInner() {
   useEffect(() => {
     if (!authFromUrl) return;
     setMode(authFromUrl);
+    setSimple(null);
     const resolved = resolveReturnTo(returnToRaw);
     setReturnTo(resolved);
     setOpen(true);
@@ -70,8 +73,9 @@ function HomepageAuthGateInner() {
       return_to: returnTo,
       creator_handle: creator.handle,
       platform: creator.platform,
+      simple_signup: Boolean(simple),
     });
-  }, [open, mode, returnTo, creator.handle, creator.platform]);
+  }, [open, mode, returnTo, creator.handle, creator.platform, simple]);
 
   function clearAuthParamKeepReturnTo() {
     const next = new URLSearchParams(
@@ -99,6 +103,7 @@ function HomepageAuthGateInner() {
       dismiss_reason: reason,
       creator_handle: creator.handle,
       platform: creator.platform,
+      simple_signup: Boolean(simple),
     });
     openedForAuthRef.current = null;
     setOpen(false);
@@ -112,6 +117,7 @@ function HomepageAuthGateInner() {
       returnTo={returnTo}
       creatorHandle={creator.handle}
       creatorPlatform={creator.platform}
+      simple={simple}
       onOpenChange={(nextOpen, meta) => {
         if (!nextOpen) {
           dismiss(meta?.reason ?? "x");

@@ -434,3 +434,192 @@
   color: var(--sr-color-text-tertiary);
   font-size: 12px;
 }
+
+/* ---- Simpler sign-up box (finder pages, Figma page 23 "#3") ---- */
+
+.simpleOverlay {
+  align-items: flex-end;
+  padding: 0;
+}
+
+.simpleSheet {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  width: 100%;
+  max-height: calc(100dvh - 24px);
+  overflow-y: auto;
+  padding: 12px 20px calc(20px + env(safe-area-inset-bottom));
+  border-radius: 20px 20px 0 0;
+  background: var(--sr-color-surface-default);
+  color: var(--sr-color-text-primary);
+  box-shadow: var(--sr-elevation-modal);
+  text-align: center;
+}
+
+.simpleGrabber {
+  align-self: center;
+  width: 36px;
+  height: 4px;
+  margin-bottom: 16px;
+  border-radius: 999px;
+  background: var(--sr-color-border-default);
+}
+
+.simpleClose {
+  display: none;
+}
+
+.simpleCreator {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  text-align: left;
+}
+
+.simpleCreator strong {
+  display: block;
+  font-size: 15px;
+  line-height: 1.2;
+}
+
+.simpleCreator small {
+  display: block;
+  color: var(--sr-color-text-tertiary);
+  font-size: 12px;
+}
+
+.simpleAvatar {
+  display: block;
+  flex: none;
+  width: 40px;
+  height: 40px;
+  border-radius: 999px;
+  background: var(--sr-neutral-800);
+  object-fit: cover;
+}
+
+.simpleTitle {
+  margin: 18px 0 0;
+  font-size: 22px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  line-height: 1.25;
+  overflow-wrap: anywhere;
+}
+
+.simpleSubtitle {
+  margin: 10px 0 0;
+  color: var(--sr-color-text-tertiary);
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+.simpleGoogle {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  width: 100%;
+  height: 56px;
+  margin-top: 20px;
+  border: 0;
+  border-radius: 14px;
+  background: var(--sr-color-action-primary-default);
+  color: var(--sr-color-text-on-brand);
+  font-size: 16px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.simpleGoogle:hover {
+  filter: brightness(1.08);
+}
+
+.simpleGoogleMark {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 8px;
+  background: #fff;
+}
+
+.simpleGoogleMark img {
+  width: 18px;
+  height: 18px;
+}
+
+.simpleLink {
+  align-self: center;
+  margin-top: 14px;
+  padding: 6px 8px;
+  border: 0;
+  background: transparent;
+  color: var(--sr-color-text-brand);
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.simpleForm {
+  display: flex;
+  flex-direction: column;
+  margin-top: 20px;
+  text-align: left;
+}
+
+.simpleSubmit {
+  width: 100%;
+  height: 52px;
+  border: 0;
+  border-radius: 14px;
+  background: var(--sr-color-action-primary-default);
+  color: var(--sr-color-text-on-brand);
+  font-size: 15px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.simpleSubmit:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.simpleSwitch {
+  margin: 14px 0 0;
+  color: var(--sr-color-text-tertiary);
+  font-size: 13px;
+}
+
+.simpleSwitch button {
+  border: 0;
+  background: transparent;
+  color: var(--sr-color-text-brand);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+@media (min-width: 640px) {
+  .simpleOverlay {
+    align-items: center;
+    padding: 12px;
+  }
+
+  .simpleSheet {
+    width: min(460px, calc(100vw - 24px));
+    padding: 32px 32px 28px;
+    border-radius: var(--sr-radius-modal);
+  }
+
+  .simpleGrabber {
+    display: none;
+  }
+
+  .simpleClose {
+    display: block;
+  }
+}

@@ -1,8 +1,8 @@
 "use client";
 
-import { FormEvent, useCallback, useEffect, useMemo, useState } from "react";
+import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { InstagramMark, TikTokMark, YouTubeMark } from "../../shared/ui/PlatformMarks";
-import { openHomepageAuth } from "../lib/openHomepageAuth";
+import { openHomepageAuth, type SimpleSignupContext } from "../lib/openHomepageAuth";
 import { trackPublicWeb } from "../lib/trackPublicWeb";
 import { PrimaryButton } from "./PrimaryButton";
 import { trpcQuery } from "../lib/trpcBrowser";
@@ -12,7 +12,7 @@ import {
   isVideoLinkWithoutCreator,
 } from "../../shared/socialHandles";
 import { FinderSearch } from "./FinderSearch";
-import { FinderResultsPreview } from "./FinderResultsPreview";
+import { FinderResultsPreview, type FinderPreviewGate } from "./FinderResultsPreview";
 import type { ResultCardData } from "./ResultCard";
 import {
   formatFinderCount,
@@ -49,6 +49,35 @@ function platformMark(platform: FinderPlatform) {
 
 function isCatalogDemoPlatform(platform: FinderPlatform) {
   return platform === "tiktok" || platform === "youtube";
+}
+
+/** Answer of finderPreview.creatorTopVideos (server/finderPreview/creatorPreview.ts). */
+type CreatorPreviewAnswer =
+  | {
+      status: "ok";
+      handle: string;
+      totalCount: number;
+      source: string;
+      simpleSignup: boolean;
+      visible: Array<{ id: string; caption: string; thumbnailUrl: string | null; viewCount: number; engagementRate: number }>;
+      locked: Array<{ id: string; thumbnailUrl: string | null }>;
+    }
+  | { status: "off" | "limit" | "invalid" | "empty" | "unavailable"; simpleSignup: boolean };
+
+type CreatorPreviewState = {
+  handle: string;
+  loading: boolean;
+  items: ResultCardData[];
+  totalCount: number;
+  locked: FinderPreviewGate["locked"];
+};
+
+const PREVIEW_TIMEOUT_MS = 35_000;
+
+function previewNoun(platform: FinderPlatform): string {
+  if (platform === "tiktok") return "TikToks";
+  if (platform === "youtube") return "Shorts";
+  return "Reels";
 }
 
 function revealIfNeeded(id: string) {
@@ -110,6 +139,10 @@ export function PlatformFinderExperience({
   const [loading, setLoading] = useState(false);
   const [demoError, setDemoError] = useState<string | null>(null);
   const [finderReady, setFinderReady] = useState(false);
+  // Real results before sign-up (Figma page 23 "#1"), when the server switch is on.
+  const [creatorPreview, setCreatorPreview] = useState<CreatorPreviewState | null>(null);
+  const [simpleSignup, setSimpleSignup] = useState(false);
+  const previewRequest = useRef<AbortController | null>(null);
 
   // Someone pasted a link to one video (Figma "C", approved 2026-12-02).
   // Instagram: find who posted it and show the usual preview for them.
@@ -198,6 +231,8 @@ export function PlatformFinderExperience({
   useEffect(() => {
     if (isDemoInput) {
       setActiveHandle(normalizedInput);
+      previewRequest.current?.abort();
+      setCreatorPreview(null);
       return;
     }
     setActiveHandle(null);
@@ -287,7 +322,22 @@ export function PlatformFinderExperience({
     [demoItems, demoHandle, activeHandle]
   );
 
-  function handoff(handle: string, source: "form" | "selected_reel") {
+  function simpleContext(handle: string, simpleOn: boolean, foundCount?: number): SimpleSignupContext | null {
+    if (!simpleOn) return null;
+    const profile =
+      matchingProfile && matchingProfile.username.toLowerCase() === handle.toLowerCase() ? matchingProfile : null;
+    const count = foundCount ?? creatorPreview?.totalCount;
+    return {
+      avatarUrl: profile?.profilePicUrl || null,
+      foundLabel: count ? `${count} viral ${previewNoun(platform)} found` : null,
+    };
+  }
+
+  function handoff(
+    handle: string,
+    source: "form" | "selected_reel" | "preview_card",
+    simple: SimpleSignupContext | null = simpleContext(handle, simpleSignup)
+  ) {
     const returnTo = search.buildReturnTo(handle);
     const platformProp = { platform };
     trackPublicWeb("viral_finder_research_cta_clicked", {
@@ -308,7 +358,78 @@ export function PlatformFinderExperience({
       auth: "signup",
       ...platformProp,
     });
-    openHomepageAuth({ mode: "signup", returnTo });
+    openHomepageAuth({ mode: "signup", returnTo, simple });
+  }
+
+  /**
+   * Show this creator's top videos first when the server allows it; otherwise
+   * (switch off, daily limit, private or no videos) open sign-up as before.
+   */
+  function previewOrSignup(handle: string) {
+    if (creatorPreview && !creatorPreview.loading && creatorPreview.handle === handle) {
+      handoff(handle, "preview_card");
+      return;
+    }
+    previewRequest.current?.abort();
+    const controller = new AbortController();
+    previewRequest.current = controller;
+    const timer = window.setTimeout(() => controller.abort(), PREVIEW_TIMEOUT_MS);
+    let shownLoading = false;
+    // Only show "finding…" if the answer is slow (a new lookup), so an "off" answer feels instant.
+    const loadingTimer = window.setTimeout(() => {
+      shownLoading = true;
+      setCreatorPreview({ handle, loading: true, items: [], totalCount: 0, locked: [] });
+      window.requestAnimationFrame(() => revealIfNeeded(resultsId));
+    }, 250);
+    const fallback = (reason: string, simpleOn: boolean) => {
+      setCreatorPreview(null);
+      if (shownLoading || reason !== "off") {
+        trackPublicWeb("viral_finder_preview_fallback", { handle, platform, reason });
+      }
+      handoff(handle, "form", simpleContext(handle, simpleOn));
+    };
+    trpcQuery<CreatorPreviewAnswer>(
+      "finderPreview.creatorTopVideos",
+      { platform, handle },
+      { signal: controller.signal }
+    )
+      .then((answer) => {
+        if (previewRequest.current !== controller) return;
+        setSimpleSignup(answer.simpleSignup);
+        if (answer.status !== "ok" || answer.visible.length === 0) {
+          fallback(answer.status, answer.simpleSignup);
+          return;
+        }
+        setCreatorPreview({
+          handle: answer.handle,
+          loading: false,
+          totalCount: answer.totalCount,
+          locked: answer.locked,
+          items: answer.visible.map((v) => ({
+            id: v.id,
+            caption: v.caption,
+            thumbnailUrl: v.thumbnailUrl,
+            viewCount: v.viewCount,
+            engagementRate: v.engagementRate,
+            creatorHandle: answer.handle,
+          })),
+        });
+        trackPublicWeb("viral_finder_preview_shown", {
+          handle: answer.handle,
+          platform,
+          total: answer.totalCount,
+          source: answer.source,
+        });
+        window.requestAnimationFrame(() => revealIfNeeded(resultsId));
+      })
+      .catch(() => {
+        if (previewRequest.current !== controller) return;
+        fallback(controller.signal.aborted ? "timeout" : "error", simpleSignup);
+      })
+      .finally(() => {
+        window.clearTimeout(timer);
+        window.clearTimeout(loadingTimer);
+      });
   }
 
   function chooseDemo(handle: string) {
@@ -321,7 +442,7 @@ export function PlatformFinderExperience({
     event.preventDefault();
     if (igShortcode || videoLinkNoCreator) {
       if (linkOwner && matchingProfile && !matchingProfile.isPrivate) {
-        handoff(matchingProfile.username, "form");
+        previewOrSignup(matchingProfile.username);
       } else if (!igShortcode || linkLookup === "notfound") {
         setProfileError(VIDEO_LINK_NOT_CREATOR_MESSAGE);
       }
@@ -351,18 +472,18 @@ export function PlatformFinderExperience({
     }
     // YouTube Vite parity: non-demo handles go straight to research handoff.
     if (platform === "youtube") {
-      handoff(handle, "form");
+      previewOrSignup(handle);
       return;
     }
     if (matchingProfile && !matchingProfile.isPrivate) {
-      handoff(matchingProfile.username, "form");
+      previewOrSignup(matchingProfile.username);
       return;
     }
     requestProfileNow(handle);
   }
 
   function remakeResult(result: ResultCardData) {
-    const handle = demoHandle || activeHandle || "";
+    const handle = activeHandle ? demoHandle || activeHandle : creatorPreview?.handle || "";
     trackPublicWeb("viral_finder_reel_selected", {
       handle,
       reel_id: result.id,
@@ -470,11 +591,30 @@ export function PlatformFinderExperience({
           }
           profileTestId={search.profileTestId}
           profileContinueAriaLabel={search.profileContinueAriaLabel}
-          onProfileContinue={(username) => handoff(username, "form")}
+          onProfileContinue={(username) => previewOrSignup(username)}
         >
           {examples}
         </FinderSearch>
       </div>
+
+      {!showPreview && creatorPreview ? (
+        <FinderResultsPreview
+          id={resultsId}
+          handle={creatorPreview.handle}
+          results={creatorPreview.items}
+          platformLabel={search.platformLabel}
+          platformMark={<PlatformMark />}
+          loading={creatorPreview.loading}
+          loadingLabel={`Finding @${creatorPreview.handle}'s most viral ${previewNoun(platform)}…`}
+          onRemake={remakeResult}
+          gate={{
+            totalCount: creatorPreview.totalCount,
+            noun: previewNoun(platform),
+            locked: creatorPreview.locked,
+            onSeeAll: () => handoff(creatorPreview.handle, "preview_card"),
+          }}
+        />
+      ) : null}
 
       {showPreview ? (
         <FinderResultsPreview

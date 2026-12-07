@@ -31,6 +31,7 @@ import { extractHookTextFromSegments, runFeaturedReelTranscription, runTranscrip
 import { scrapeRouter } from "./routers/scrapeRouter";
 import { featuredRouter } from "./routers/featuredRouter";
 import { onboardingPreviewRouter } from "./routers/onboardingPreviewRouter";
+import { finderPreviewRouter } from "./routers/finderPreviewRouter";
 import { transcribeRouter } from "./routers/transcribeRouter";
 import { recreateRouter } from "./routers/recreateRouter";
 import { collectedRouter } from "./routers/collectedRouter";
@@ -842,6 +843,7 @@ export const appRouter = router({
   help: helpRouter,
 
   onboardingPreview: onboardingPreviewRouter,
+  finderPreview: finderPreviewRouter,
 
   // ── Transcription ──
   transcribe: transcribeRouter,
