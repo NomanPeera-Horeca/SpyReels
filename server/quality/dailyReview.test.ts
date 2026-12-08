@@ -90,6 +90,7 @@ describe("daily quality review", () => {
         { category: "ideas", reviewed: 0, avg: null, bad: 0, worst: [] },
       ],
       counts: { research_completed: 9, research_failed: 1, research_stuck: 0, remakes_completed: 4, remakes_failed: 1, idea_scripts_completed: 0, idea_scripts_failed: 0 },
+      failedCreators: ["tiktok @gone: Account doesn't exist"],
     });
     expect(lines).toContain(
       "Onboarding success: of 45 people who finished onboarding 8 to 14 days ago, 17 (38%) went on to research a creator or make a script within 7 days."
@@ -99,5 +100,7 @@ describe("daily quality review", () => {
     expect(lines).toContain("Ideas for the next video: nothing reviewed this week.");
     expect(lines).toContain("Creator research: 9 of 10 finished (90%); 0 never finished.");
     expect(lines).toContain("Scripts from ideas: 0 of 0 worked (n/a).");
+    expect(lines).toContain("Failed research (1):");
+    expect(lines).toContain("  • tiktok @gone: Account doesn't exist");
   });
 });
