@@ -35,6 +35,7 @@ import { checkUsageLimit, incrementUsage } from "../stripe/stripe-service";
 import { generateCoachScriptWithProgress, convertRoughScriptWithProgress, getCoachGenerationProgress } from "../coachGenerateWithProgress";
 import { importRemakeScriptToStudioForWorkspace } from "../importRemakeToStudio";
 import { invokeCoachScriptJudge } from "../coachScriptJudge";
+import { coachBackgroundScriptOn, getCoachJob, startCoachJob } from "../coachBackgroundJobs";
 import { FIX_CTA_REFINE_INSTRUCTION, isVagueCoachCta } from "@shared/coachScriptHealth";
 import type { CoachScriptJudgeMeta } from "@shared/coachScriptSections";
 import {
@@ -765,6 +766,50 @@ export const studioRouter = router({
         planCardId: input.planCardId,
         audienceSignalIds: input.audienceSignalIds,
       });
+    }),
+
+  /**
+   * Same as generate, but with COACH_BACKGROUND_SCRIPT=on it only starts the
+   * work and returns a job id (see coachBackgroundJobs.ts); poll generateJob.
+   * With the switch off it waits and returns the script, exactly like generate.
+   */
+  generateStart: protectedProcedure
+    .input(
+      z.object({
+        description: z.string().min(10).max(8000),
+        clarifications: z
+          .array(z.object({ question: z.string(), answer: z.string() }))
+          .optional()
+          .default([]),
+        planCardId: z.number().optional(),
+        audienceSignalIds: z.array(z.number()).max(3).optional().default([]),
+      })
+    )
+    .mutation(async ({ ctx, input }) => {
+      const run = () =>
+        generateCoachScriptWithProgress({
+          userId: ctx.user.id,
+          workspaceId: ctx.workspaceId,
+          openId: ctx.user.openId,
+          description: input.description,
+          clarifications: input.clarifications,
+          planCardId: input.planCardId,
+          audienceSignalIds: input.audienceSignalIds,
+        });
+      if (!coachBackgroundScriptOn()) {
+        return { mode: "done" as const, script: await run(), jobId: null };
+      }
+      return { mode: "background" as const, script: null, jobId: startCoachJob(ctx.user.id, run) };
+    }),
+
+  generateJob: protectedProcedure
+    .input(z.object({ jobId: z.string().min(1).max(64) }))
+    .query(({ ctx, input }) => {
+      const job = getCoachJob<Awaited<ReturnType<typeof generateCoachScriptWithProgress>>>(ctx.user.id, input.jobId);
+      if (!job) return { status: "missing" as const, script: null, errorMessage: null };
+      if (job.status === "done") return { status: "done" as const, script: job.result, errorMessage: null };
+      if (job.status === "error") return { status: "error" as const, script: null, errorMessage: job.errorMessage };
+      return { status: "running" as const, script: null, errorMessage: null };
     }),
 
   convertRough: protectedProcedure

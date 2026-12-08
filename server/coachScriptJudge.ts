@@ -207,6 +207,19 @@ Return the full improved JSON script (same shape: title, hook, explain, illustra
   return normalizeCoachScriptPayload(parseLlmJson<Record<string, unknown>>(raw, args.generated));
 }
 
+/**
+ * COACH_JUDGE_MAX_REWRITES (0 to 2, default 2): how many times the judge may
+ * rewrite a script. Each rewrite adds about a minute; after two rewrites the
+ * script often still misses the bar and ships anyway.
+ */
+export function coachJudgeMaxRewrites(env: NodeJS.ProcessEnv = process.env): number {
+  const raw = (env.COACH_JUDGE_MAX_REWRITES ?? "").trim();
+  if (raw === "") return COACH_SCRIPT_JUDGE_MAX_EXTRA_DRAFTS;
+  const n = Number(raw);
+  if (!Number.isInteger(n)) return COACH_SCRIPT_JUDGE_MAX_EXTRA_DRAFTS;
+  return Math.max(0, Math.min(COACH_SCRIPT_JUDGE_MAX_EXTRA_DRAFTS, n));
+}
+
 export async function judgeAndImproveCoachScript(args: {
   generated: Record<string, unknown>;
   ctx: CoachJudgeContext;
@@ -220,7 +233,8 @@ export async function judgeAndImproveCoachScript(args: {
   let judge = await invokeCoachScriptJudge(args.ctx, generated);
   let regenCount = 0;
 
-  while (!judge.verdictPass && regenCount < COACH_SCRIPT_JUDGE_MAX_EXTRA_DRAFTS) {
+  const maxRewrites = coachJudgeMaxRewrites();
+  while (!judge.verdictPass && regenCount < maxRewrites) {
     regenCount += 1;
     args.onRewrite?.(regenCount);
     console.info(

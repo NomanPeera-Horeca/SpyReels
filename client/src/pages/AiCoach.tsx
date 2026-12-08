@@ -343,20 +343,69 @@ export default function AiCoach() {
       : [],
   });
 
-  const generateMutation = trpc.studio.generate.useMutation({
-    onSuccess: (data) => {
-      applyScriptResult(data);
-      void utils.studio.list.invalidate();
-      posthog?.capture("ai_coach_script_generated", {
-        script_id: data.id,
-        plan_card_id: attachedContext?.planCardId ?? null,
-      });
+  // Script writing can take 2 to 4 minutes. With COACH_BACKGROUND_SCRIPT on, the
+  // server only starts it and returns a job id; we ask for the result every
+  // few seconds instead of holding one long request open (that request was cut
+  // off at about 150 seconds with "Failed to fetch").
+  const [coachJobId, setCoachJobId] = useState<string | null>(null);
+  const coachJobStartedAt = useRef(0);
+  const onScriptReady = (data: CoachResultScript) => {
+    applyScriptResult(data);
+    void utils.studio.list.invalidate();
+    posthog?.capture("ai_coach_script_generated", {
+      script_id: data.id,
+      plan_card_id: attachedContext?.planCardId ?? null,
+      background: coachJobStartedAt.current > 0,
+      wait_ms: coachJobStartedAt.current > 0 ? Date.now() - coachJobStartedAt.current : null,
+    });
+    coachJobStartedAt.current = 0;
+  };
+  const onScriptError = (err: unknown) => {
+    toast.error(formatIdeaScriptErrorForUser(err, "script"));
+    setPhase("idle");
+    coachJobStartedAt.current = 0;
+  };
+  const generateStartMutation = trpc.studio.generateStart.useMutation({
+    onSuccess: (r) => {
+      if (r.mode === "background" && r.jobId) {
+        coachJobStartedAt.current = Date.now();
+        setCoachJobId(r.jobId);
+      } else if (r.script) {
+        onScriptReady(r.script);
+      }
     },
-    onError: (err) => {
-      toast.error(formatIdeaScriptErrorForUser(err, "script"));
-      setPhase("idle");
-    },
+    onError: onScriptError,
   });
+  const coachJobQuery = trpc.studio.generateJob.useQuery(
+    { jobId: coachJobId ?? "" },
+    { enabled: coachJobId !== null, refetchInterval: 2500, staleTime: 0, gcTime: 0, retry: 3 }
+  );
+  useEffect(() => {
+    const job = coachJobQuery.data;
+    if (!coachJobId || !job) return;
+    if (job.status === "running") {
+      // Safety stop: nothing should run this long.
+      if (Date.now() - coachJobStartedAt.current > 10 * 60_000) {
+        setCoachJobId(null);
+        onScriptError(new Error("This is taking longer than usual. Check My Scripts in a minute; it may still appear there."));
+      }
+      return;
+    }
+    setCoachJobId(null);
+    if (job.status === "done" && job.script) {
+      onScriptReady(job.script);
+    } else if (job.status === "error") {
+      onScriptError(new Error(job.errorMessage ?? ""));
+    } else {
+      posthog?.capture("ai_coach_job_lost", {});
+      onScriptError(new Error("We lost track of this script. Check My Scripts in a minute; it may still appear there."));
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [coachJobQuery.data, coachJobId]);
+  const generateMutation = {
+    mutate: (input: Parameters<typeof generateStartMutation.mutate>[0]) => generateStartMutation.mutate(input),
+    isPending: generateStartMutation.isPending || coachJobId !== null,
+  };
 
   const fetchCoachProgress = useMemo(
     () => () => utils.studio.getGenerationProgress.fetch(undefined, { staleTime: 0 }),
