@@ -32,6 +32,7 @@ import { libraryHomeForProfile, homeVideoItems } from "../viralPosts/libraryHome
 import { requestPrefetch, requestPrefetchForPosts } from "../research/prefetch";
 import { scheduleCopiesForPosts } from "../viralPosts/videoMirror";
 import { withResearchAvatars } from "../research/creatorAvatars";
+import { creatorKey, hideDeadCreatorsOn, loadDeadCreatorKeys } from "../research/deadCreators";
 import { loadProvenIdeas, ownWinnersEnabled, profileHandles } from "../viralPosts/ownWinners";
 import { combineProfilesEnabled, siblingProfileIds } from "../viralPosts/combinedProfile";
 import { pillarIdeasForProfile, searchIdeasForProfile } from "../viralPosts/searchIdeas";
@@ -107,9 +108,13 @@ export const homeV2Router = router({
     // Today's results first; the shared library fills the rest so Home is never blank.
     // RELEVANCE_TIERS: creators of the ranker's checked videos (direct matches
     // first) lead, and unchecked pool creators are not used as filler.
+    // HOME_HIDE_DEAD_CREATORS: leave out accounts research found deleted or renamed.
+    const dead = hideDeadCreatorsOn() ? await loadDeadCreatorKeys([...res.creators, ...(library?.creators ?? [])]) : null;
+    const alive = <T extends { platform: string; handle: string }>(list: T[]) =>
+      dead?.size ? list.filter(x => !dead.has(creatorKey(x.platform, x.handle))) : list;
     const merged = homeVideoItems(
-      res.creators,
-      library ? { items: library.creators, ranked: library.ranked } : null,
+      alive(res.creators),
+      library ? { items: alive(library.creators), ranked: library.ranked } : null,
       HOME_CREATOR_LIMIT,
       x => `${x.platform}:${x.handle.toLowerCase()}`
     );
@@ -128,7 +133,20 @@ export const homeV2Router = router({
       browseIndexedViralPosts(indexedBrowseInput(ctx.user.id, c)),
       libraryHomeForProfile(libraryInput(ctx.user.id, c)),
     ]);
-    const items = homeVideoItems(res.items, library, HOME_VIDEO_LIMIT, x => `${x.platform}:${x.sourceId}`);
+    // HOME_HIDE_DEAD_CREATORS: videos of deleted or renamed accounts usually no longer play.
+    const dead = hideDeadCreatorsOn()
+      ? await loadDeadCreatorKeys(
+          [...res.items, ...(library?.items ?? [])].map(p => ({ platform: p.platform, handle: p.creatorHandle }))
+        )
+      : null;
+    const alive = <T extends { platform: string; creatorHandle?: string | null }>(list: T[]) =>
+      dead?.size ? list.filter(p => !p.creatorHandle || !dead.has(creatorKey(p.platform, p.creatorHandle))) : list;
+    const items = homeVideoItems(
+      alive(res.items),
+      library ? { ...library, items: alive(library.items) } : null,
+      HOME_VIDEO_LIMIT,
+      x => `${x.platform}:${x.sourceId}`
+    );
     void requestPrefetchForPosts(items);
     scheduleCopiesForPosts(items);
     const general = Boolean(library?.starter) && res.items.length === 0;

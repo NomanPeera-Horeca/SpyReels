@@ -300,18 +300,67 @@ async function ideaTasks(exec: Exec, w: { start: string; end: string }, n: numbe
   return out;
 }
 
-async function dayCounts(exec: Exec, w: { start: string; end: string }): Promise<Record<string, number>> {
+/** Creator research lives in one table per platform. */
+const RESEARCH_TABLES = [
+  { platform: "instagram", table: sql.raw("scrape_jobs") },
+  { platform: "tiktok", table: sql.raw("tiktok_scrape_jobs") },
+  { platform: "youtube", table: sql.raw("youtube_scrape_jobs") },
+] as const;
+
+/** Background pre-research of Home creators (server/research/prefetch.ts). */
+const SYSTEM_WORKSPACE = "spyreels-system-prefetch";
+
+async function dayCounts(exec: Exec, w: { start: string; end: string }): Promise<Record<string, number | string>> {
   const count = async (q: ReturnType<typeof sql>) => Number((await exec(q))[0]?.n ?? 0);
-  return {
+  const out: Record<string, number | string> = {
     onboardings_completed: await count(sql`SELECT COUNT(*) AS n FROM personalization_progress WHERE completedAt >= ${w.start} AND completedAt < ${w.end}`),
-    research_completed: await count(sql`SELECT COUNT(*) AS n FROM scrape_jobs WHERE status = 'completed' AND createdAt >= ${w.start} AND createdAt < ${w.end}`),
-    research_failed: await count(sql`SELECT COUNT(*) AS n FROM scrape_jobs WHERE status = 'failed' AND createdAt >= ${w.start} AND createdAt < ${w.end}`),
-    research_stuck: await count(sql`SELECT COUNT(*) AS n FROM scrape_jobs WHERE status IN ('pending', 'running') AND createdAt >= ${w.start} AND createdAt < ${w.end}`),
-    remakes_completed: await count(sql`SELECT COUNT(*) AS n FROM recreated_scripts WHERE status = 'completed' AND createdAt >= ${w.start} AND createdAt < ${w.end}`),
-    remakes_failed: await count(sql`SELECT COUNT(*) AS n FROM recreated_scripts WHERE status = 'failed' AND createdAt >= ${w.start} AND createdAt < ${w.end}`),
-    idea_scripts_completed: await count(sql`SELECT COUNT(*) AS n FROM script_ideas WHERE status = 'completed' AND createdAt >= ${w.start} AND createdAt < ${w.end}`),
-    idea_scripts_failed: await count(sql`SELECT COUNT(*) AS n FROM script_ideas WHERE status = 'failed' AND createdAt >= ${w.start} AND createdAt < ${w.end}`),
+    research_completed: 0,
+    research_failed: 0,
+    research_stuck: 0,
+    prefetch_failed: 0,
   };
+  const failedCreators: string[] = [];
+  for (const { platform, table } of RESEARCH_TABLES) {
+    // People's own research (Instagram, TikTok and YouTube), not the background pre-research.
+    const rows = await exec(
+      sql`SELECT
+            SUM(status = 'completed' AND workspaceId <> ${SYSTEM_WORKSPACE}) AS done,
+            SUM(status = 'failed' AND workspaceId <> ${SYSTEM_WORKSPACE}) AS failed,
+            SUM(status IN ('pending', 'running') AND workspaceId <> ${SYSTEM_WORKSPACE}) AS stuck,
+            SUM(status = 'failed' AND workspaceId = ${SYSTEM_WORKSPACE}) AS prefetchFailed
+          FROM ${table} WHERE createdAt >= ${w.start} AND createdAt < ${w.end}`
+    );
+    const r = rows[0] ?? {};
+    const done = Number(r.done ?? 0);
+    const failed = Number(r.failed ?? 0);
+    const stuck = Number(r.stuck ?? 0);
+    out[`research_${platform}_completed`] = done;
+    out[`research_${platform}_failed`] = failed;
+    out.research_completed = Number(out.research_completed) + done;
+    out.research_failed = Number(out.research_failed) + failed;
+    out.research_stuck = Number(out.research_stuck) + stuck;
+    out.prefetch_failed = Number(out.prefetch_failed) + Number(r.prefetchFailed ?? 0);
+    if (failed > 0) {
+      const list = await exec(
+        sql`SELECT handle, errorMessage FROM ${table}
+            WHERE status = 'failed' AND workspaceId <> ${SYSTEM_WORKSPACE} AND createdAt >= ${w.start} AND createdAt < ${w.end}
+            ORDER BY createdAt LIMIT 10`
+      );
+      for (const f of list) {
+        failedCreators.push(`${platform} @${String(f.handle ?? "").replace(/^@/, "")}: ${clip(String(f.errorMessage ?? "unknown error"), 100)}`);
+      }
+    }
+  }
+  // Names, so a failure never hides behind a number.
+  if (failedCreators.length) out.research_failed_creators = failedCreators.join(" | ");
+  const more = [
+    ["remakes_completed", sql`SELECT COUNT(*) AS n FROM recreated_scripts WHERE status = 'completed' AND createdAt >= ${w.start} AND createdAt < ${w.end}`],
+    ["remakes_failed", sql`SELECT COUNT(*) AS n FROM recreated_scripts WHERE status = 'failed' AND createdAt >= ${w.start} AND createdAt < ${w.end}`],
+    ["idea_scripts_completed", sql`SELECT COUNT(*) AS n FROM script_ideas WHERE status = 'completed' AND createdAt >= ${w.start} AND createdAt < ${w.end}`],
+    ["idea_scripts_failed", sql`SELECT COUNT(*) AS n FROM script_ideas WHERE status = 'failed' AND createdAt >= ${w.start} AND createdAt < ${w.end}`],
+  ] as const;
+  for (const [k, q] of more) out[k] = await count(q);
+  return out;
 }
 
 // ---------------------------------------------------------------- run
@@ -400,7 +449,7 @@ export async function runDailyQualityReview(w: { day: string; start: string; end
       properties: { review_date: w.day, category: t.category, ref: t.ref, score: v.score, verdict: v.verdict, reason: v.reason },
     });
   }
-  let counts: Record<string, number> = {};
+  let counts: Record<string, number | string> = {};
   try {
     counts = await dayCounts(exec, w);
   } catch (err) {
@@ -429,6 +478,8 @@ const CATEGORY_LABEL: Record<QualityCategory, string> = {
 export type WeeklyData = {
   categories: Array<{ category: string; reviewed: number; avg: number | null; bad: number; worst: Array<{ score: number; reason: string; ref: string }> }>;
   counts: Record<string, number>;
+  /** "tiktok @handle: error" lines from the week's daily reviews. */
+  failedCreators?: string[];
   onboarded: number | null;
   activated: number | null;
 };
@@ -457,6 +508,9 @@ export function weeklyEmailLines(endDay: string, d: WeeklyData): string[] {
   const ideaScripts = (k.idea_scripts_completed ?? 0) + (k.idea_scripts_failed ?? 0);
   lines.push(
     `Creator research: ${k.research_completed ?? 0} of ${research} finished (${pct(k.research_completed ?? 0, research)}); ${k.research_stuck ?? 0} never finished.`,
+    ...(d.failedCreators?.length
+      ? [`Failed research (${d.failedCreators.length}):`, ...d.failedCreators.slice(0, 15).map(f => `  • ${f}`)]
+      : []),
     `Remakes: ${k.remakes_completed ?? 0} of ${remakes} worked (${pct(k.remakes_completed ?? 0, remakes)}).`,
     `Scripts from ideas: ${k.idea_scripts_completed ?? 0} of ${ideaScripts} worked (${pct(k.idea_scripts_completed ?? 0, ideaScripts)}).`,
     "Every reviewed item is in PostHog as the event quality_review_item (filter by category and score)."
@@ -488,6 +542,11 @@ async function loadWeeklyData(): Promise<WeeklyData | null> {
             sum(toFloat(properties.remakes_completed)), sum(toFloat(properties.remakes_failed)),
             sum(toFloat(properties.idea_scripts_completed)), sum(toFloat(properties.idea_scripts_failed))
      FROM events WHERE event = 'quality_review_daily' AND timestamp > now() - INTERVAL 7 DAY`
+  );
+  const failedRows = await hogql(
+    `SELECT toString(properties.research_failed_creators)
+     FROM events WHERE event = 'quality_review_daily' AND timestamp > now() - INTERVAL 7 DAY
+       AND properties.research_failed_creators IS NOT NULL ORDER BY timestamp`
   );
   const act = await hogql(
     `SELECT count(), sum(acted) FROM (
@@ -525,6 +584,7 @@ async function loadWeeklyData(): Promise<WeeklyData | null> {
       idea_scripts_completed: d[5] ?? 0,
       idea_scripts_failed: d[6] ?? 0,
     },
+    failedCreators: (failedRows ?? []).flatMap(r => String(r[0] ?? "").split(" | ")).filter(Boolean),
     onboarded: act?.[0]?.[0] == null ? null : Number(act[0][0]),
     activated: act?.[0]?.[1] == null ? null : Number(act[0][1]),
   };
