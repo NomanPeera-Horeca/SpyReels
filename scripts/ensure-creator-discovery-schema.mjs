@@ -70,6 +70,7 @@ try {
 }
 
 await import("./ensure-complimentary-access-schema.mjs");
+await import("./ensure-writing-preferences-schema.mjs");
 
 const youtubeBenchmarkRunId = process.env.YOUTUBE_SHADOW_BENCHMARK_RUN_ID?.trim();
 if (youtubeBenchmarkRunId) {

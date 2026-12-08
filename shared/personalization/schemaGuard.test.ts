@@ -258,10 +258,14 @@ describe("migration gate: drafts cannot reach a database by accident", () => {
       // keyed by userId + workspaceId), then the pure, tested coachProfileResolver
       // drops other-profile/workspace, unconfirmed AI and stale rows. Same scope as
       // activeNiche.loadActiveCreatorBasics. Reviewed Nov 2026.
+      // onboardingService: "How SpyReels writes" edits audience and pillars through
+      // the same audited addItem/editItem/removeItem the onboarding screens use,
+      // only for onboarding v2 accounts with an active profile. Reviewed Dec 2026.
       "server/planCoachProfile.ts": [
         "@shared/personalization/contentTaxonomy",
         "./personalization/activeNiche",
         "./personalization/coachProfileLoader",
+        "./personalization/onboarding/onboardingService",
       ],
       "server/viralPosts/browseService.ts": [
         "@shared/personalization/contentTaxonomy",

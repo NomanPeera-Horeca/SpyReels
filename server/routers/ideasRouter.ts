@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { loadWritingVoiceLine } from "../writingPreferences";
 import { TRPCError } from "@trpc/server";
 import { router, protectedProcedure } from "../_core/trpc";
 import crypto from "crypto";
@@ -779,7 +780,9 @@ export async function processIdeaInBackground(ideaId: number): Promise<void> {
     const scriptIdea = { ...idea, viralStructure: workingVs };
 
     const creatorProfile = await getOnboardingState(scriptIdea.userId);
-    const profileBlock = buildCreatorProfilePromptBlock(creatorProfile);
+    const writingVoice = await loadWritingVoiceLine(scriptIdea.userId, { includeStyle: true, includePillars: true });
+    const profileBlock =
+      buildCreatorProfilePromptBlock(creatorProfile) + (writingVoice ? `\nCREATOR VOICE (they chose this):\n- ${writingVoice}\n` : "");
     const nicheContext = scriptIdea.niche ? ` in the ${scriptIdea.niche} niche` : "";
     const toneContext = scriptIdea.tone || "engaging";
     const goalBrief = ideaCreatorGoalDirectives(readScriptIdeaCreatorSlug(scriptIdea));

@@ -17,7 +17,8 @@ import { assertUserScrapeReelInWorkspace } from "../assertUserScrapeReelInWorksp
 import { getOrFetchAudienceSignals } from "../audienceResearch/service";
 import { getTranscriptionByReelId, getFeaturedReelById, getTranscriptionByFeaturedReelId, getDb, getTranscriptionByTiktokVideoId, getTranscriptionByYoutubeVideoId, createRecreatedScript, getReelById, getRecreatedScriptsByFeaturedReelId, getRecreatedScriptsByTiktokVideoId, getRecreatedScriptsByYoutubeVideoId, getRecreatedScriptsByReelId, updateRecreatedScript, getRecreatedScript } from "../db";
 import { getCreatorCoachProfile } from "../planCoachProfile";
-import { generateRemakeContent } from "../recreate/generateRemakeContent";
+import { loadWritingVoiceLine } from "../writingPreferences";
+import { generateRemakeContent, remakeVoiceBlock } from "../recreate/generateRemakeContent";
 import { analyzeRemakeStructure } from "../recreate/remakeStructure";
 import {
   formatResearchGroundingForPrompt,
@@ -88,7 +89,10 @@ export async function runScriptGeneration(
   treatment: RemakeTreatment | null = null
 ): Promise<void> {
   try {
-    const profile = await getCreatorCoachProfile(userId).catch(() => null);
+    const [profile, writingVoice] = await Promise.all([
+      getCreatorCoachProfile(userId).catch(() => null),
+      loadWritingVoiceLine(userId, { includeStyle: false }),
+    ]);
     const researchIdea =
       topic === "SAME_TOPIC"
         ? caption || originalTranscript.slice(0, 300)
@@ -135,6 +139,7 @@ export async function runScriptGeneration(
       platformLabel,
       viralStructureOverride: structureResult.structure,
       treatment,
+      writingVoiceLine: writingVoice,
     });
     let generated = await generateOnce();
     if (treatmentKeepsSourceTopic(treatment)) {
@@ -197,7 +202,8 @@ async function runScriptRewrite(
   targetDuration: string,
   addCues: boolean,
   angle?: string,
-  explicitUserAngle = false
+  explicitUserAngle = false,
+  writingVoice: string | null = null
 ): Promise<void> {
   try {
     const gradeLevelInstruction = gradeLevel === "auto"
@@ -237,7 +243,7 @@ ${existingScript}
 ${viralStructure ? `**VIRAL STRUCTURE (preserve this pattern):**\n${JSON.stringify(viralStructure, null, 2)}` : ""}
 
 ${originalTranscript ? `**ORIGINAL VIRAL TRANSCRIPT (for reference):**\n${originalTranscript}` : ""}
-${captionBlock}${angleBlock}
+${captionBlock}${angleBlock}${remakeVoiceBlock(writingVoice)}
 **READABILITY REQUIREMENT:**
 ${gradeLevelInstruction}
 ${durationInstruction}
@@ -784,7 +790,8 @@ export const recreateRouter = router({
           input.targetDuration,
           effectiveAddCues,
           promptAngle,
-          hasExplicitUserAngle
+          hasExplicitUserAngle,
+          await loadWritingVoiceLine(ctx.user.id, { includeStyle: false })
         ).catch((err: unknown) => {
           console.error(`Script rewrite ${newScriptId} failed:`, err);
         });

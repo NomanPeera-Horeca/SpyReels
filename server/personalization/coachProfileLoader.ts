@@ -25,6 +25,8 @@ export type CoachPersonalization = {
   resolution: CoachProfileResolution;
   goals: string[];
   pillars: string[];
+  /** Confirmed audience and pillar items with their ids, for "How SpyReels writes" edits. */
+  editable: { id: string; kind: "audience" | "pillar"; payload: Record<string, unknown> }[];
 };
 
 /** Confirmed goal texts and pillar titles, in screen order. Pure; exported for tests. */
@@ -104,7 +106,11 @@ export async function loadCoachPersonalization(
       items,
       personalizationVersion: progress?.version ?? 1,
     });
-    return { resolution, ...confirmedGoalsAndPillars(items) };
+    const editable = items
+      .filter(i => i.status === "confirmed" && (i.kind === "audience" || i.kind === "pillar"))
+      .sort((a, b) => a.sortOrder - b.sortOrder || a.id.localeCompare(b.id))
+      .map(i => ({ id: i.id, kind: i.kind as "audience" | "pillar", payload: (i.payload ?? {}) as Record<string, unknown> }));
+    return { resolution, ...confirmedGoalsAndPillars(items), editable };
   } catch (err) {
     console.warn("[coach] personalization_unavailable", { error: err instanceof Error ? err.message.slice(0, 120) : "error" });
     return null;

@@ -315,6 +315,12 @@ export function isRemakeContentRetryableFailure(error: unknown): boolean {
   );
 }
 
+/** The creator's chosen voice for remakes. The viral structure above still wins. Pure. */
+export function remakeVoiceBlock(line: string | null | undefined): string {
+  const l = line?.trim();
+  return l ? `\n**CREATOR VOICE:**\n${l}\nUse this voice for wording and tone. Keep the viral structure and pacing above.\n` : "";
+}
+
 export async function generateRemakeContent(input: {
   originalTranscript: string;
   caption: string;
@@ -334,6 +340,8 @@ export async function generateRemakeContent(input: {
   llmInvoker?: typeof invokeLLM;
   /** Own-winner treatment (OWN_WINNERS). Absent for every other remake. */
   treatment?: RemakeTreatment | null;
+  /** The voice the creator chose in "How SpyReels writes" (WRITES_DIALOG_V2). Absent = unchanged. */
+  writingVoiceLine?: string | null;
 }): Promise<GeneratedRemakeContent> {
   const platformLabel = input.platformLabel ?? "Instagram Reel";
   const outputLanguage =
@@ -374,6 +382,7 @@ export async function generateRemakeContent(input: {
     input.treatment?.kind === "prism" ? "" : buildFormatFidelityRules(viralStructure);
   const treatmentBlock = buildTreatmentBlock(input.treatment);
   const searchPhrasesBlock = input.searchPhrasesBlock?.trim() ?? "";
+  const voiceBlock = remakeVoiceBlock(input.writingVoiceLine);
 
   const scriptPrompt = isSameTopic
     ? `You are an expert ${platformLabel} scriptwriter. Rewrite the following viral ${platformLabel} script on the SAME TOPIC and core message, but make it fresh and original.
@@ -388,7 +397,7 @@ ${input.originalTranscript}
 ${factsBlock}
 ${searchPhrasesBlock ? `\n${searchPhrasesBlock}\n` : ""}
 ${formatFidelityBlock}
-
+${voiceBlock}
 ${languageRules}
 
 **READABILITY:**
@@ -421,7 +430,7 @@ ${hasExplicitUserAngleInTopic(input.topic) ? RECREATE_EXPLICIT_ANGLE_RULES : REC
 ${factsBlock}
 ${searchPhrasesBlock ? `\n${searchPhrasesBlock}\n` : ""}
 ${formatFidelityBlock}
-
+${voiceBlock}
 ${languageRules}
 
 **READABILITY:**

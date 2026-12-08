@@ -8,6 +8,7 @@ import { cn } from "@/lib/utils";
 import { useTheme } from "@/contexts/ThemeContext";
 import { InterestsEditorSection } from "@/components/InterestsEditorSection";
 import { BusinessPersonalizationSection } from "@/components/BusinessPersonalizationSection";
+import { WritingProfileEntry } from "@/components/WritingProfileEntry";
 import { FeatureRequestCard } from "@/components/FeatureRequestCard";
 import {
   Select,
@@ -190,6 +191,8 @@ export default function Settings() {
       </div>
 
       <InterestsEditorSection variant="settings" />
+
+      <WritingProfileEntry variant="card" />
 
       <BusinessPersonalizationSection />
 

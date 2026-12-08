@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { WritingProfileEntry } from "@/components/WritingProfileEntry";
 import {
   CalendarDays,
   Check,
@@ -972,6 +973,10 @@ export function RemakeWorkspaceDialog({
             </nav>
 
             <div className="flex items-center justify-end gap-2">
+              <WritingProfileEntry
+                variant="button"
+                className="rounded-lg border border-[#342f46] bg-[#211d2d] px-3 py-2 text-xs font-semibold text-[#b7b0c7] hover:text-white"
+              />
               <button
                 type="button"
                 disabled={target?.source == null && target?.reelId == null}

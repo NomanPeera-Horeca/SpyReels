@@ -1,4 +1,5 @@
 import { formatAudienceSignalsForPrompt } from "@shared/audienceResearch";
+import { loadWritingVoiceLine } from "../../writingPreferences";
 import {
   buildRecreateDefaultTopicPrompt,
   buildRecreateTopicPrompt,
@@ -244,6 +245,7 @@ export async function remakeReelUrl(input: {
         ],
         platformLabel: "Instagram Reel",
         viralStructureOverride: structureResult.structure,
+        writingVoiceLine: await loadWritingVoiceLine(input.actor.userId, { includeStyle: false }),
       });
     } catch (error) {
       if (isRemakeContentRetryableFailure(error)) {
