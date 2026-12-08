@@ -14,10 +14,7 @@ import { mergeInferredNicheSlugs } from "../../shared/primaryNiche";
 import { protectedProcedure, router } from "../_core/trpc";
 import { parseAccountTheme, THEME_PREFERENCE_VALUES } from "../../shared/themePreference";
 import { cleanAudience, readWritingChoices } from "../../shared/writingProfile";
-import { resolvePrimaryNicheSlug } from "../../shared/primaryNiche";
-import { formatReelTaxonomyLabel } from "../../shared/reelNiches";
-import { loadCoachPersonalization } from "../personalization/coachProfileLoader";
-import { loadActiveNichePayload } from "../personalization/activeNiche";
+import { loadWritingProfileSources } from "../planCoachProfile";
 
 /**
  * WRITES_DIALOG_V2=on (default off): "How SpyReels writes" (Figma page 25)
@@ -74,38 +71,12 @@ export const preferencesRouter = router({
   /** What "How SpyReels writes" shows. { enabled: false } keeps the old dialog. */
   writingProfile: protectedProcedure.query(async ({ ctx }) => {
     if (!writesDialogV2On()) return { enabled: false as const };
-    const state = await getOnboardingState(ctx.user.id);
-    const legacy = {
-      selectedNicheSlugs: state?.selectedNicheSlugs ?? [],
-      businessDescription: state?.businessDescription ?? null,
-      targetAudience: state?.targetAudience ?? null,
-      onboardingCompletedAt: state?.onboardingCompletedAt ?? null,
-      onboardingSkippedAt: state?.onboardingSkippedAt ?? null,
-    };
-    const personal = ctx.workspaceId
-      ? await loadCoachPersonalization(ctx.user.id, ctx.workspaceId, legacy)
-      : null;
-    const stored = await loadActiveNichePayload(ctx.user.id).catch(() => null);
-    const legacyNiche = state
-      ? formatReelTaxonomyLabel(
-          resolvePrimaryNicheSlug({
-            businessDescription: state.businessDescription,
-            targetAudience: state.targetAudience,
-            selectedNicheSlugs: state.selectedNicheSlugs ?? [],
-          })
-        )
-      : null;
-    const niche =
-      (personal?.resolution.sources.niche !== "default" ? personal?.resolution.profile.niche : null)?.trim() ||
-      stored?.label?.trim() ||
-      legacyNiche ||
-      null;
-    const onboardingAudience =
-      personal && ["confirmed", "user_entered"].includes(personal.resolution.sources.targetAudience)
-        ? cleanAudience(personal.resolution.profile.targetAudience)
-        : null;
+    const { state, niche, onboardingAudience: rawAudience, onboardingPillars } = await loadWritingProfileSources(
+      ctx.user.id,
+      ctx.workspaceId
+    );
+    const onboardingAudience = cleanAudience(rawAudience);
     const choices = readWritingChoices(state?.businessDescription);
-    const onboardingPillars = personal?.pillars ?? [];
     return {
       enabled: true as const,
       niche,

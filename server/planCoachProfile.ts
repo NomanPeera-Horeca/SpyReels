@@ -92,3 +92,43 @@ function profileIncomplete(): TRPCError {
     message: "Complete your profile in Settings before using the content plan or AI Coach.",
   });
 }
+
+/**
+ * For "How SpyReels writes" (preferences.writingProfile): the same reviewed
+ * read as the Agent above (signed-in member's active profile in this
+ * workspace), plus the stored niche label. Never throws.
+ */
+export async function loadWritingProfileSources(userId: number, workspaceId: string | null) {
+  const state = await getOnboardingState(userId);
+  const legacy = {
+    selectedNicheSlugs: state?.selectedNicheSlugs ?? [],
+    businessDescription: state?.businessDescription ?? null,
+    targetAudience: state?.targetAudience ?? null,
+    onboardingCompletedAt: state?.onboardingCompletedAt ?? null,
+    onboardingSkippedAt: state?.onboardingSkippedAt ?? null,
+  };
+  const personal = workspaceId ? await loadCoachPersonalization(userId, workspaceId, legacy) : null;
+  const stored = await loadActiveNichePayload(userId).catch(() => undefined);
+  const legacyNiche = state
+    ? formatReelTaxonomyLabel(
+        resolvePrimaryNicheSlug({
+          businessDescription: state.businessDescription,
+          targetAudience: state.targetAudience,
+          selectedNicheSlugs: state.selectedNicheSlugs ?? [],
+        })
+      )
+    : null;
+  const confirmed = (src: string | undefined) => src === "confirmed" || src === "user_entered";
+  return {
+    state,
+    niche:
+      (confirmed(personal?.resolution.sources.niche) ? personal?.resolution.profile.niche?.trim() : "") ||
+      stored?.label?.trim() ||
+      legacyNiche ||
+      null,
+    onboardingAudience: confirmed(personal?.resolution.sources.targetAudience)
+      ? personal?.resolution.profile.targetAudience ?? null
+      : null,
+    onboardingPillars: personal?.pillars ?? [],
+  };
+}

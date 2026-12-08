@@ -5,9 +5,9 @@
  * run again: clean rows are skipped. Never throws.
  */
 import { eq, or, like } from "drizzle-orm";
-import { users } from "../../drizzle/schema";
-import { getDb } from "../db";
-import { SAMPLE_AUDIENCE, sampleProfileCleanupPatch } from "../../shared/writingProfile";
+import { users } from "../drizzle/schema";
+import { getDb } from "./db";
+import { SAMPLE_AUDIENCE, sampleProfileCleanupPatch } from "../shared/writingProfile";
 
 export function sampleProfileCleanupOn(env: NodeJS.ProcessEnv = process.env): boolean {
   return (env.PROFILE_SAMPLE_CLEANUP ?? "").trim().toLowerCase() === "on";
