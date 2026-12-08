@@ -8,6 +8,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { trpc } from "@/lib/trpc";
+import { HowSpyReelsWritesDialogV2 } from "@/components/HowSpyReelsWritesDialogV2";
 
 type VoiceSection = "overview" | "voice" | "audience" | "pillars" | "style";
 type VoiceExample = "direct" | "conversational" | "bold";
@@ -67,7 +68,20 @@ const DEFAULT_PILLARS = [
   { id: "4", name: "Buildouts", desc: "Layout mistakes to avoid" },
 ];
 
-export function RemakeHowSpyReelsWritesDialog({
+/**
+ * WRITES_DIALOG_V2=on: the themed, real-data dialog (Figma page 25).
+ * Off (default): the original dialog below, unchanged.
+ */
+export function RemakeHowSpyReelsWritesDialog({ open, onOpenChange }: RemakeHowSpyReelsWritesDialogProps) {
+  const profile = trpc.preferences.writingProfile.useQuery(undefined, { enabled: open, staleTime: 30_000 });
+  if (open && profile.isLoading) return null;
+  if (profile.data?.enabled) {
+    return <HowSpyReelsWritesDialogV2 open={open} onOpenChange={onOpenChange} data={profile.data} />;
+  }
+  return <LegacyHowSpyReelsWritesDialog open={open} onOpenChange={onOpenChange} />;
+}
+
+function LegacyHowSpyReelsWritesDialog({
   open,
   onOpenChange,
 }: RemakeHowSpyReelsWritesDialogProps) {

@@ -297,6 +297,11 @@ function startQualityReview(): void {
 
 startQualityReview();
 
+/** One-time removal of the old dialog's sample profile text (PROFILE_SAMPLE_CLEANUP=on). */
+void import("../personalization/sampleProfileCleanup").then(m => {
+  if (m.sampleProfileCleanupOn()) setTimeout(() => void m.runSampleProfileCleanup(), 60_000);
+});
+
 process.on("SIGTERM", () => startDrain("SIGTERM"));
 process.on("SIGINT", () => startDrain("SIGINT"));
 

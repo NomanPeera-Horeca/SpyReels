@@ -13,6 +13,20 @@ import { inferOnboardingSlugsFromDescription } from "../../shared/onboardingDesc
 import { mergeInferredNicheSlugs } from "../../shared/primaryNiche";
 import { protectedProcedure, router } from "../_core/trpc";
 import { parseAccountTheme, THEME_PREFERENCE_VALUES } from "../../shared/themePreference";
+import { cleanAudience, readWritingChoices } from "../../shared/writingProfile";
+import { resolvePrimaryNicheSlug } from "../../shared/primaryNiche";
+import { formatReelTaxonomyLabel } from "../../shared/reelNiches";
+import { loadCoachPersonalization } from "../personalization/coachProfileLoader";
+import { loadActiveNichePayload } from "../personalization/activeNiche";
+
+/**
+ * WRITES_DIALOG_V2=on (default off): "How SpyReels writes" (Figma page 25)
+ * shows the person's real niche, audience and pillars in the app's light/dark
+ * theme instead of the restaurant sample, and Save never writes sample text.
+ */
+export function writesDialogV2On(env: NodeJS.ProcessEnv = process.env): boolean {
+  return (env.WRITES_DIALOG_V2 ?? "").trim().toLowerCase() === "on";
+}
 
 export const preferencesRouter = router({
   get: protectedProcedure.query(async ({ ctx }) => {
@@ -57,6 +71,53 @@ export const preferencesRouter = router({
       });
       return { success: true };
     }),
+  /** What "How SpyReels writes" shows. { enabled: false } keeps the old dialog. */
+  writingProfile: protectedProcedure.query(async ({ ctx }) => {
+    if (!writesDialogV2On()) return { enabled: false as const };
+    const state = await getOnboardingState(ctx.user.id);
+    const legacy = {
+      selectedNicheSlugs: state?.selectedNicheSlugs ?? [],
+      businessDescription: state?.businessDescription ?? null,
+      targetAudience: state?.targetAudience ?? null,
+      onboardingCompletedAt: state?.onboardingCompletedAt ?? null,
+      onboardingSkippedAt: state?.onboardingSkippedAt ?? null,
+    };
+    const personal = ctx.workspaceId
+      ? await loadCoachPersonalization(ctx.user.id, ctx.workspaceId, legacy)
+      : null;
+    const stored = await loadActiveNichePayload(ctx.user.id).catch(() => null);
+    const legacyNiche = state
+      ? formatReelTaxonomyLabel(
+          resolvePrimaryNicheSlug({
+            businessDescription: state.businessDescription,
+            targetAudience: state.targetAudience,
+            selectedNicheSlugs: state.selectedNicheSlugs ?? [],
+          })
+        )
+      : null;
+    const niche =
+      (personal?.resolution.sources.niche !== "default" ? personal?.resolution.profile.niche : null)?.trim() ||
+      stored?.label?.trim() ||
+      legacyNiche ||
+      null;
+    const onboardingAudience =
+      personal && ["confirmed", "user_entered"].includes(personal.resolution.sources.targetAudience)
+        ? cleanAudience(personal.resolution.profile.targetAudience)
+        : null;
+    const choices = readWritingChoices(state?.businessDescription);
+    const onboardingPillars = personal?.pillars ?? [];
+    return {
+      enabled: true as const,
+      niche,
+      audience: onboardingAudience ?? cleanAudience(state?.targetAudience),
+      audienceFromOnboarding: onboardingAudience != null,
+      pillars: onboardingPillars.length ? onboardingPillars : choices.pillars,
+      pillarsFromOnboarding: onboardingPillars.length > 0,
+      description: state?.businessDescription ?? null,
+      voice: choices.voice,
+      style: choices.style,
+    };
+  }),
   updateProfile: protectedProcedure
     .input(
       z.object({
