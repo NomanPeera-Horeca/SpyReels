@@ -20,6 +20,20 @@ export function hideDeadCreatorsOn(env: NodeJS.ProcessEnv = process.env): boolea
   return (env.HOME_HIDE_DEAD_CREATORS ?? "").trim().toLowerCase() === "on";
 }
 
+/**
+ * RESEARCH_ACCOUNT_GONE_CARD=on (default off): a research that failed because
+ * the account is gone sends the person back to Creator Research with a clear
+ * card (Figma page 24) instead of the raw error.
+ */
+export function accountGoneCardOn(env: NodeJS.ProcessEnv = process.env): boolean {
+  return (env.RESEARCH_ACCOUNT_GONE_CARD ?? "").trim().toLowerCase() === "on";
+}
+
+/** For progress endpoints: true only when the switch is on and this failed job's account is gone. */
+export function jobAccountGone(job: { status: string | null; errorMessage: string | null }): boolean {
+  return accountGoneCardOn() && job.status === "failed" && isAccountGoneFailure(job.errorMessage);
+}
+
 /** Only research from the last 30 days counts. */
 const LOOKBACK_DAYS = 30;
 const CACHE_MS = 10 * 60 * 1000;

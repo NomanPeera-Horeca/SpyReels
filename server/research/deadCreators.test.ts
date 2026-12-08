@@ -1,8 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
+  accountGoneCardOn,
   deadHandlesFromRows,
   hideDeadCreatorsOn,
   isAccountGoneFailure,
+  jobAccountGone,
   loadDeadCreatorKeys,
   resetDeadCreatorCacheForTests,
 } from "./deadCreators";
@@ -52,5 +54,22 @@ describe("dead creators", () => {
       throw new Error("db down");
     });
     expect((await loadDeadCreatorKeys(creators, { exec: broken })).size).toBe(0);
+  });
+
+  it("flags a failed job as gone only with RESEARCH_ACCOUNT_GONE_CARD=on", () => {
+    const job = { status: "failed", errorMessage: `Failed to fetch TikTok profile for "@x": Account doesn't exist` };
+    const before = process.env.RESEARCH_ACCOUNT_GONE_CARD;
+    try {
+      delete process.env.RESEARCH_ACCOUNT_GONE_CARD;
+      expect(accountGoneCardOn()).toBe(false);
+      expect(jobAccountGone(job)).toBe(false);
+      process.env.RESEARCH_ACCOUNT_GONE_CARD = "on";
+      expect(jobAccountGone(job)).toBe(true);
+      expect(jobAccountGone({ ...job, status: "running" })).toBe(false);
+      expect(jobAccountGone({ status: "failed", errorMessage: "The account @x is private." })).toBe(false);
+    } finally {
+      if (before === undefined) delete process.env.RESEARCH_ACCOUNT_GONE_CARD;
+      else process.env.RESEARCH_ACCOUNT_GONE_CARD = before;
+    }
   });
 });

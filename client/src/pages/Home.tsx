@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useExperienceAccess } from "@/lib/experienceAccess";
-import { CreatorResearchV2 } from "@/components/creator-research/CreatorResearchV2";
+import { AccountGoneCard, accountGoneFromSearch, CreatorResearchV2 } from "@/components/creator-research/CreatorResearchV2";
 import { ResearchBoxV2 } from "@/components/creator-research/ResearchBoxV2";
 import { SidebarV2PageLink } from "@/components/SidebarV2PageLink";
 import { Radar } from "lucide-react";
@@ -418,6 +418,22 @@ export default function Home() {
       await onboardingStateQuery.refetch();
     } catch {
       // non-blocking UI hide
+    }
+  };
+
+  // RESEARCH_ACCOUNT_GONE_CARD on the older research page (Creator Research v2 shows its own).
+  const [legacyGoneClosed, setLegacyGoneClosed] = useState(false);
+  const legacyGone = researchV2 || legacyGoneClosed ? null : accountGoneFromSearch(search);
+  useEffect(() => {
+    if (legacyGone) posthog?.capture("research_account_gone_shown", { platform: legacyGone.platform });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [legacyGone?.platform, legacyGone?.handle]);
+  const closeLegacyGone = (action: "explore" | "dismiss") => {
+    if (legacyGone) posthog?.capture(`research_account_gone_${action}`, { platform: legacyGone.platform });
+    setLegacyGoneClosed(true);
+    if (action === "explore") {
+      setPlatform("instagram");
+      window.setTimeout(() => scrollToFeaturedCreators(), 50);
     }
   };
 
@@ -958,6 +974,17 @@ export default function Home() {
             your script
           </span>
         </div>
+
+        {legacyGone ? (
+          <div className="mt-6">
+            <AccountGoneCard
+              handle={legacyGone.handle}
+              platform={legacyGone.platform}
+              onExplore={() => closeLegacyGone("explore")}
+              onDismiss={() => closeLegacyGone("dismiss")}
+            />
+          </div>
+        ) : null}
 
         {platform === "instagram" && activeRunningJob ? (
           <div className="mt-6">

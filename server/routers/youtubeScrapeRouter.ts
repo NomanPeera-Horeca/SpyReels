@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { jobAccountGone } from "../research/deadCreators";
 import { TRPCError } from "@trpc/server";
 import { router, publicProcedure, protectedProcedure } from "../_core/trpc";
 import { youtubeScrapeJobs, youtubeVideos } from "../../drizzle/schema";
@@ -166,6 +167,7 @@ export const youtubeScrapeRouter = router({
           errorMessage: job.errorMessage,
           handle: job.handle,
           timeframeDays: job.timeframeDays,
+          accountGone: jobAccountGone(job),
         };
       }),
 
@@ -178,11 +180,15 @@ export const youtubeScrapeRouter = router({
         });
       }
 
-      const jobs = await db
-        .select()
-        .from(youtubeScrapeJobs)
-        .where(eq(youtubeScrapeJobs.workspaceId, ctx.workspaceId))
-        .orderBy(desc(youtubeScrapeJobs.createdAt));
+      // RESEARCH_ACCOUNT_GONE_CARD: a failed research of a deleted or renamed
+      // account is not kept in the list (the person saw the "gone" card).
+      const jobs = (
+        await db
+          .select()
+          .from(youtubeScrapeJobs)
+          .where(eq(youtubeScrapeJobs.workspaceId, ctx.workspaceId))
+          .orderBy(desc(youtubeScrapeJobs.createdAt))
+      ).filter(job => !jobAccountGone(job));
 
       type Rollup = {
         reelCountRollup: number;
