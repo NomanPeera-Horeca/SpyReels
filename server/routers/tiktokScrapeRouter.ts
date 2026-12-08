@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { jobAccountGone } from "../research/deadCreators";
 import { TRPCError } from "@trpc/server";
 import { router, publicProcedure, protectedProcedure } from "../_core/trpc";
 import { tiktokScrapeJobs, tiktokVideos } from "../../drizzle/schema";
@@ -272,6 +273,7 @@ export const tiktokScrapeRouter = router({
           errorMessage: job.errorMessage,
           handle: job.handle,
           timeframeDays: job.timeframeDays,
+          accountGone: jobAccountGone(job),
         };
       }),
 
@@ -284,11 +286,15 @@ export const tiktokScrapeRouter = router({
         });
       }
 
-      const jobs = await db
-        .select()
-        .from(tiktokScrapeJobs)
-        .where(eq(tiktokScrapeJobs.workspaceId, ctx.workspaceId))
-        .orderBy(desc(tiktokScrapeJobs.createdAt));
+      // RESEARCH_ACCOUNT_GONE_CARD: a failed research of a deleted or renamed
+      // account is not kept in the list (the person saw the "gone" card).
+      const jobs = (
+        await db
+          .select()
+          .from(tiktokScrapeJobs)
+          .where(eq(tiktokScrapeJobs.workspaceId, ctx.workspaceId))
+          .orderBy(desc(tiktokScrapeJobs.createdAt))
+      ).filter(job => !jobAccountGone(job));
 
       type Rollup = {
         reelCountRollup: number;

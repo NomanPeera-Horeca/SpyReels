@@ -67,6 +67,15 @@ export default function TikTokScrapingProgress() {
   const handle = data?.handle ?? "";
   const errorMessage = data?.errorMessage ?? null;
 
+  // RESEARCH_ACCOUNT_GONE_CARD: the account no longer exists. Back to Creator
+  // Research with a clear card instead of the raw error (Figma page 24).
+  const goneHandle = progressQuery.data?.accountGone ? progressQuery.data.handle.replace(/^@/, "").trim() : "";
+  const accountGone = goneHandle.length > 0;
+  useEffect(() => {
+    if (!accountGone) return;
+    navigateAppReplace(setLocation, `/research?platform=tiktok&creator=${encodeURIComponent(goneHandle)}&gone=${encodeURIComponent(goneHandle)}`);
+  }, [accountGone, goneHandle, setLocation]);
+
   useEffect(() => {
     if (status === "completed" && jobId != null) {
       const t = setTimeout(
@@ -139,7 +148,7 @@ export default function TikTokScrapingProgress() {
     );
   }
 
-  if (status === "failed") {
+  if (status === "failed" && !accountGone) {
     return (
       <ErrorState
         title={`Could not load @${handle}`}

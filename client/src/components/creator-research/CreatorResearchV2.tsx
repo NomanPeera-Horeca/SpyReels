@@ -15,7 +15,8 @@
  */
 import { useEffect, useState, type ReactNode } from "react";
 import { useSearch } from "wouter";
-import { ArrowRight, Loader2, MoreHorizontal, RefreshCw, Sparkles, Trash2 } from "lucide-react";
+import { usePostHog } from "@posthog/react";
+import { AlertCircle, ArrowRight, Loader2, MoreHorizontal, RefreshCw, Sparkles, Trash2 } from "lucide-react";
 import { useTheme } from "@/contexts/ThemeContext";
 import { PlatformFullColorMark } from "@/design-system/platformMarks";
 import {
@@ -316,6 +317,58 @@ function ExploreGrid({ explore, limit }: { explore: ExploreProps; limit?: number
   );
 }
 
+/** Pure: the "account gone" card's handle and platform from the URL (?gone=&platform=). Exported for tests. */
+export function accountGoneFromSearch(search: string): { handle: string; platform: "tiktok" | "youtube" } | null {
+  const params = new URLSearchParams(search.startsWith("?") ? search.slice(1) : search);
+  const handle = (params.get("gone") ?? "").replace(/^@+/, "").trim();
+  const platform = params.get("platform");
+  if (!handle || handle.length > 100 || (platform !== "tiktok" && platform !== "youtube")) return null;
+  return { handle, platform };
+}
+
+const PLATFORM_NAME = { tiktok: "TikTok", youtube: "YouTube" } as const;
+
+/** RESEARCH_ACCOUNT_GONE_CARD (Figma page 24): the researched account was deleted or renamed. */
+export function AccountGoneCard({
+  handle,
+  platform,
+  onExplore,
+  onDismiss,
+}: {
+  handle: string;
+  platform: "tiktok" | "youtube";
+  onExplore: () => void;
+  onDismiss: () => void;
+}) {
+  const name = PLATFORM_NAME[platform];
+  return (
+    <div
+      role="status"
+      className="flex items-start gap-3 rounded-[var(--sr-radius-12)] border border-amber-300 bg-amber-50 p-4 dark:border-amber-700/60 dark:bg-amber-950/40"
+      data-testid="account-gone-card"
+    >
+      <AlertCircle className="mt-0.5 h-6 w-6 shrink-0 text-amber-700 dark:text-amber-400" aria-hidden />
+      <div className="min-w-0 flex-1">
+        <p className="text-base font-semibold text-[var(--sr-color-text-primary)]">
+          @{handle} isn't on {name} anymore
+        </p>
+        <p className="mt-1 text-[13px] text-[var(--sr-color-text-secondary)]">
+          {name} says this account was deleted or renamed, so there are no videos to research. Nothing was added to your Radar.
+        </p>
+        <div className="mt-3 flex flex-col gap-2 sm:flex-row">
+          <Button size="sm" onClick={onExplore} className="w-full sm:w-auto">
+            Explore creators in your niche
+          </Button>
+          <Button size="sm" variant="outline" onClick={onDismiss} className="w-full sm:w-auto">
+            Dismiss
+          </Button>
+        </div>
+        <p className="mt-2 text-xs text-[var(--sr-color-text-tertiary)]">Know their new handle? Type it above.</p>
+      </div>
+    </div>
+  );
+}
+
 export function CreatorResearchV2({ researchBox, explore }: { researchBox: ReactNode; explore: ExploreProps }) {
   const { resolvedTheme } = useTheme();
   const search = useSearch();
@@ -323,6 +376,27 @@ export function CreatorResearchV2({ researchBox, explore }: { researchBox: React
   const requested = new URLSearchParams(search).get("tab");
   const [tab, setTab] = useState<ResearchTab | null>(null);
   const [confirmRemove, setConfirmRemove] = useState<MyCreatorJob | null>(null);
+  const posthog = usePostHog();
+  const gone = accountGoneFromSearch(search);
+  const [goneDismissed, setGoneDismissed] = useState<string | null>(null);
+  const showGone = gone !== null && goneDismissed !== `${gone.platform}:${gone.handle}`;
+  useEffect(() => {
+    if (showGone && gone) posthog?.capture("research_account_gone_shown", { platform: gone.platform });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [showGone, gone?.platform, gone?.handle]);
+  const closeGone = (action: "explore" | "dismiss") => {
+    if (!gone) return;
+    posthog?.capture(`research_account_gone_${action}`, { platform: gone.platform });
+    setGoneDismissed(`${gone.platform}:${gone.handle}`);
+    try {
+      const url = new URL(window.location.href);
+      url.searchParams.delete("gone");
+      window.history.replaceState(window.history.state, "", url.toString());
+    } catch {
+      /* keep the page as is */
+    }
+    if (action === "explore") setTab("explore");
+  };
 
   // Pick the starting tab once the list is known (a URL ?tab= wins).
   useEffect(() => {
@@ -377,6 +451,17 @@ export function CreatorResearchV2({ researchBox, explore }: { researchBox: React
       </section>
 
       <ResearchTabs tab={activeTab} onChange={setTab} myCount={mine.jobs.length} />
+
+      {showGone && gone ? (
+        <div className="mt-5">
+          <AccountGoneCard
+            handle={gone.handle}
+            platform={gone.platform}
+            onExplore={() => closeGone("explore")}
+            onDismiss={() => closeGone("dismiss")}
+          />
+        </div>
+      ) : null}
 
       <div className="mt-5" role="tabpanel">
         {activeTab === "my" ? (
