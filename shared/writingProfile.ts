@@ -128,3 +128,102 @@ export function readWritingChoices(description: string | null | undefined): {
   const pillars = m?.[3] ? m[3].split(",").map(s => s.trim()).filter(Boolean) : [];
   return { voice, style, pillars, ownText: d.replace(OUR_LINE_RE, "").trim() };
 }
+
+// ── v3 (Figma page 25, section 28): each setting saves on its own ──
+
+export const MAX_PILLARS = 6;
+export const PILLAR_MAX_LENGTH = 80;
+export const AUDIENCE_MAX_LENGTH = 1000;
+/** Onboarding v2 stores the audience as a short "who" (same limit as onboarding). */
+export const ONBOARDING_AUDIENCE_MAX_LENGTH = 120;
+
+export function isVoiceKey(v: unknown): v is VoiceKey {
+  return typeof v === "string" && Object.prototype.hasOwnProperty.call(VOICE_LABELS, v);
+}
+
+export function isStyleKey(v: unknown): v is StyleKey {
+  return typeof v === "string" && Object.prototype.hasOwnProperty.call(STYLE_LABELS, v);
+}
+
+/** Trims, drops empties and case-insensitive repeats, keeps at most MAX_PILLARS. */
+export function normalizePillars(pillars: readonly string[]): string[] {
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const raw of pillars) {
+    const p = raw.replace(/\s+/g, " ").trim().slice(0, PILLAR_MAX_LENGTH);
+    const key = p.toLowerCase();
+    if (!p || seen.has(key)) continue;
+    seen.add(key);
+    out.push(p);
+    if (out.length >= MAX_PILLARS) break;
+  }
+  return out;
+}
+
+/** Which saved pillars to remove and which titles to add (matching ignores case). */
+export function planPillarChanges(
+  current: readonly { id: string; title: string }[],
+  next: readonly string[]
+): { removeIds: string[]; addTitles: string[] } {
+  const wanted = new Set(next.map(t => t.trim().toLowerCase()));
+  const have = new Set(current.map(c => c.title.trim().toLowerCase()));
+  return {
+    removeIds: current.filter(c => !wanted.has(c.title.trim().toLowerCase())).map(c => c.id),
+    addTitles: next.filter(t => !have.has(t.trim().toLowerCase())),
+  };
+}
+
+/**
+ * The instruction every writer gets from the person's saved choices.
+ * Remakes keep the viral video's structure, so they get the voice only.
+ */
+export function writingVoiceLine(
+  prefs: { voice?: string | null; style?: string | null; pillars?: readonly string[] | null } | null | undefined,
+  opts: { includeStyle?: boolean; includePillars?: boolean } = {}
+): string | null {
+  if (!prefs) return null;
+  const parts: string[] = [];
+  if (isVoiceKey(prefs.voice)) parts.push(`Write in a ${VOICE_LABELS[prefs.voice].toLowerCase()} voice.`);
+  if (opts.includeStyle !== false && isStyleKey(prefs.style)) {
+    const s = STYLE_LABELS[prefs.style];
+    parts.push(`Reel style: ${s.title} (${s.blurb.replace(/\.$/, "")}).`);
+  }
+  const pillars = opts.includePillars ? normalizePillars(prefs.pillars ?? []) : [];
+  if (pillars.length) parts.push(`Content pillars: ${pillars.join("; ")}.`);
+  return parts.length ? `The creator chose: ${parts.join(" ")}` : null;
+}
+
+/** Adds the creator's choices to a brand description without repeating them. */
+export function withWritingVoice(base: string | null | undefined, line: string | null): string | null {
+  const b = (base ?? "").trim();
+  if (!line) return b || null;
+  if (b.includes(line)) return b;
+  return b ? `${b}\n${line}` : line;
+}
+
+/** Cache key for AI-written examples: changes when niche, audience or pillars change. */
+export function voiceExamplesKey(input: {
+  niche: string | null;
+  audience: string | null;
+  pillars: readonly string[];
+}): string {
+  const raw = [input.niche ?? "", input.audience ?? "", ...normalizePillars(input.pillars)]
+    .map(s => s.trim().toLowerCase())
+    .join("|");
+  let h = 5381;
+  for (let i = 0; i < raw.length; i++) h = ((h * 33) ^ raw.charCodeAt(i)) >>> 0;
+  return `v1:${h.toString(36)}:${raw.length}`;
+}
+
+/** Reads {"direct","conversational","bold"} from the model; null unless all three are usable. */
+export function parseVoiceExamples(value: unknown): Record<VoiceKey, string> | null {
+  if (!value || typeof value !== "object") return null;
+  const v = value as Record<string, unknown>;
+  const out = {} as Record<VoiceKey, string>;
+  for (const k of Object.keys(VOICE_LABELS) as VoiceKey[]) {
+    const s = typeof v[k] === "string" ? (v[k] as string).replace(/\s+/g, " ").trim() : "";
+    if (!s || s.length > 160) return null;
+    out[k] = s.replace(/^["“]|["”]$/g, "");
+  }
+  return out;
+}

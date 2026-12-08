@@ -89,3 +89,76 @@ describe("composeWritingDescription / readWritingChoices", () => {
     expect(out.length).toBeLessThanOrEqual(1000);
   });
 });
+
+import {
+  MAX_PILLARS,
+  normalizePillars,
+  parseVoiceExamples,
+  planPillarChanges,
+  voiceExamplesKey,
+  withWritingVoice,
+  writingVoiceLine,
+} from "./writingProfile";
+
+describe("v3: pillars", () => {
+  it("trims, drops repeats (any case) and keeps at most six", () => {
+    expect(normalizePillars([" Meals ", "meals", "", "Sleep", "a", "b", "c", "d", "e"])).toEqual([
+      "Meals",
+      "Sleep",
+      "a",
+      "b",
+      "c",
+      "d",
+    ]);
+    expect(MAX_PILLARS).toBe(6);
+  });
+  it("plans removals and additions, keeping unchanged items", () => {
+    const current = [
+      { id: "p1", title: "Meals" },
+      { id: "p2", title: "Sleep" },
+    ];
+    expect(planPillarChanges(current, ["meals", "Workouts"])).toEqual({ removeIds: ["p2"], addTitles: ["Workouts"] });
+    expect(planPillarChanges(current, ["Meals", "Sleep"])).toEqual({ removeIds: [], addTitles: [] });
+  });
+});
+
+describe("v3: the line every writer gets", () => {
+  it("states voice and Reel style; remakes get the voice only", () => {
+    const prefs = { voice: "bold", style: "story", pillars: ["Meals"] };
+    expect(writingVoiceLine(prefs)).toBe(
+      "The creator chose: Write in a bold and punchy voice. Reel style: Storyteller (Personal experience, tension, lesson)."
+    );
+    expect(writingVoiceLine(prefs, { includeStyle: false })).toBe("The creator chose: Write in a bold and punchy voice.");
+    expect(writingVoiceLine(prefs, { includePillars: true })).toContain("Content pillars: Meals.");
+  });
+  it("is null when nothing usable is saved", () => {
+    expect(writingVoiceLine(null)).toBeNull();
+    expect(writingVoiceLine({ voice: "shouty", style: null })).toBeNull();
+  });
+  it("adds the line once to the brand description", () => {
+    const line = "The creator chose: Write in a bold and punchy voice.";
+    const once = withWritingVoice("I coach moms.", line);
+    expect(once).toBe(`I coach moms.\n${line}`);
+    expect(withWritingVoice(once, line)).toBe(once);
+    expect(withWritingVoice(null, line)).toBe(line);
+    expect(withWritingVoice("I coach moms.", null)).toBe("I coach moms.");
+  });
+});
+
+describe("v3: AI voice examples", () => {
+  it("cache key changes only when the profile changes", () => {
+    const a = voiceExamplesKey({ niche: "Fitness", audience: "Moms", pillars: ["Meals"] });
+    expect(voiceExamplesKey({ niche: "fitness", audience: "moms", pillars: [" Meals"] })).toBe(a);
+    expect(voiceExamplesKey({ niche: "Fitness", audience: "Dads", pillars: ["Meals"] })).not.toBe(a);
+  });
+  it("accepts only three usable lines", () => {
+    expect(parseVoiceExamples({ direct: "A", conversational: "B", bold: "“C”" })).toEqual({
+      direct: "A",
+      conversational: "B",
+      bold: "C",
+    });
+    expect(parseVoiceExamples({ direct: "A", conversational: "B" })).toBeNull();
+    expect(parseVoiceExamples({ direct: "A", conversational: "B", bold: "x".repeat(200) })).toBeNull();
+    expect(parseVoiceExamples("nope")).toBeNull();
+  });
+});

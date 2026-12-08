@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { WritingProfileEntry } from "@/components/WritingProfileEntry";
 import { usePostHog } from "@posthog/react";
 import { useLocation } from "wouter";
 import { trpc } from "@/lib/trpc";
@@ -921,6 +922,11 @@ export default function AiCoach() {
           <span>/</span>
           <span className="truncate">{result ? "Current Reel" : "New"}</span>
         </div>
+        <div className="flex items-center gap-1">
+        <WritingProfileEntry
+          variant="button"
+          className="h-8 rounded-md px-2.5 text-xs font-medium text-muted-foreground hover:bg-muted/50 hover:text-foreground"
+        />
         <Sheet open={historyOpen} onOpenChange={setHistoryOpen}>
           <SheetTrigger asChild>
             <Button variant="ghost" size="sm" className="h-8 gap-1.5 text-muted-foreground hover:text-foreground">
@@ -950,6 +956,7 @@ export default function AiCoach() {
             </div>
           </SheetContent>
         </Sheet>
+        </div>
       </div>
       <div className="min-w-0">{content}</div>
     </div>
