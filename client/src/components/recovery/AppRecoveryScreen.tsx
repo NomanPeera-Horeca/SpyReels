@@ -4,7 +4,10 @@ import { OnboardingShell } from "@/design-system/OnboardingShell";
 import { PrimaryButton } from "@/design-system/core";
 import "@/design-system/tokens.css";
 import type { RecoveryView } from "@/lib/recovery/classifyServerQuery";
+import { useFirstVisitFlag, useSavedProgressSeen } from "@/lib/firstVisit";
+import { entryWaitView } from "@shared/firstVisitEntry";
 import styles from "./AppRecoveryScreen.module.css";
+import { FirstVisitOutline } from "./FirstVisitOutline";
 
 function signIn() {
   const returnTo = `${window.location.pathname}${window.location.search}${window.location.hash}`;
@@ -25,6 +28,14 @@ export function AppRecoveryScreen({
   view: RecoveryView;
   onRetry?: () => void;
 }) {
+  // First visit (Figma page 26): "Restoring your progress" only when saved
+  // answers are known to exist. Switch off: unchanged.
+  const flag = useFirstVisitFlag();
+  const savedProgressSeen = useSavedProgressSeen();
+  if (view.kind === "loading" && entryWaitView({ flag, savedProgressSeen }) === "outline") {
+    return <FirstVisitOutline />;
+  }
+
   const title =
     view.kind === "unauthorized"
       ? "Your session expired"

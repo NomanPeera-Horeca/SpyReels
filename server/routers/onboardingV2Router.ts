@@ -22,6 +22,7 @@ import {
 import { GROWTH_NICHE_OPTIONS } from "@shared/personalization/growthNiches";
 import { parseSocialHandle } from "@shared/personalization/state";
 import { router, protectedProcedure } from "../_core/trpc";
+import { parseFirstVisitFlag } from "@shared/firstVisitEntry";
 import { getDb } from "../db";
 import { assertOnboardingV2Access, getExperienceAccess } from "../experienceAccess";
 import { createAnalysisStore, type Db } from "../personalization/db/analysisStore";
@@ -150,6 +151,19 @@ export const onboardingV2Router = router({
   experience: protectedProcedure.query(({ ctx }) => getExperienceAccess(ctx.user)),
 
   getState: v2Procedure.query(async ({ ctx }) => loadOnboardingState(await requireDb(), octx(ctx))),
+
+  /**
+   * First visit (Figma page 26): the same saved state as getState, read in the
+   * first request batch next to `experience`, so the app does not wait for one
+   * answer before asking the next. null when the switch is off or this account
+   * is not on the new onboarding (never FORBIDDEN, so it is safe to ask early).
+   */
+  entryState: protectedProcedure.query(async ({ ctx }) => {
+    if (!parseFirstVisitFlag(process.env.FIRST_VISIT_FAST_ENTRY)) return null;
+    const access = await getExperienceAccess(ctx.user);
+    if (access.onboarding !== "v2") return null;
+    return loadOnboardingState(await requireDb(), octx(ctx));
+  }),
 
   /** Step 1 -> 2. Public facts only; never charged to research credits. */
   lookupProfile: v2Procedure

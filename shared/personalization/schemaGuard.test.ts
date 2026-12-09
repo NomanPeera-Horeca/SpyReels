@@ -326,9 +326,14 @@ describe("migration gate: drafts cannot reach a database by accident", () => {
     for (const [name, builder] of procs) {
       expect([name, builder]).toEqual([
         name,
-        name === "experience" ? "protectedProcedure" : "v2Procedure",
+        name === "experience" || name === "entryState" ? "protectedProcedure" : "v2Procedure",
       ]);
     }
+    // entryState (first visit, Figma page 26) never throws FORBIDDEN, so it is
+    // safe to ask early. It still returns nothing outside the switch and rollout.
+    const entry = src.slice(src.indexOf("  entryState: protectedProcedure"), src.indexOf("lookupProfile:"));
+    expect(entry).toContain("parseFirstVisitFlag(process.env.FIRST_VISIT_FAST_ENTRY)) return null");
+    expect(entry).toContain('if (access.onboarding !== "v2") return null;');
   });
 
   it("every Home v2 procedure is behind the Home switch", () => {

@@ -12,6 +12,8 @@ import { parseResearchIntent } from "@shared/researchIntent";
 import { stashResearchHandleForAfterAuth } from "@/lib/researchPendingHandle";
 import { deferOnboardingNow } from "@/lib/creatorFirst";
 import { useExperienceAccess } from "@/lib/experienceAccess";
+import { noteSavedProgress, PAGE_LOADED_AT, useFirstVisitFlag } from "@/lib/firstVisit";
+import { enteredBeforeThisVisit } from "@shared/firstVisitEntry";
 import {
   decideOnboardingAccess,
   hasLegacyOnboardingProgress,
@@ -108,6 +110,26 @@ export default function OnboardingGate({
     legacyKnown &&
     !onboardingStateQuery.isError;
 
+  // First visit (Figma page 26, switch FIRST_VISIT_FAST_ENTRY): read saved v2
+  // progress in the same batch as the checks above instead of after them, and
+  // hand it to the reads below (and to onboarding) so nobody waits twice.
+  const firstVisitFlag = useFirstVisitFlag();
+  const entryStateQuery = trpc.onboardingV2.entryState.useQuery(undefined, {
+    enabled:
+      firstVisitFlag === true &&
+      Boolean(user) &&
+      isPostLaunchUser &&
+      (isDefaultAppEntry(location) || location === "/onboarding"),
+    staleTime: Infinity,
+    refetchOnWindowFocus: false,
+    retry: false,
+  });
+  useEffect(() => {
+    const early = entryStateQuery.data;
+    if (!early || utils.onboardingV2.getState.getData()) return;
+    utils.onboardingV2.getState.setData(undefined, early);
+  }, [entryStateQuery.data, utils]);
+
   // Saved v2 progress is read only when a first signup on a default entry is still possible.
   const progressQuery = trpc.onboardingV2.getState.useQuery(undefined, {
     enabled: firstSignupCandidate && access.onboarding === "v2",
@@ -143,6 +165,15 @@ export default function OnboardingGate({
         }
       : null
   );
+
+  // "Restoring your progress" is shown only once the server proves something
+  // was saved before this visit (entered earlier, or saved answers).
+  const leftSomething =
+    Boolean(legacy) &&
+    (enteredBeforeThisVisit(legacy?.onboardingEnteredAt, PAGE_LOADED_AT) || legacyProgress);
+  useEffect(() => {
+    if (leftSomething || savedProgress) noteSavedProgress();
+  }, [leftSomething, savedProgress]);
 
   const wouldGuide =
     experienceReady &&
