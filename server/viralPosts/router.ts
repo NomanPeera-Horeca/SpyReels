@@ -1,4 +1,6 @@
 import { TRPCError } from "@trpc/server";
+import { dropNoSpeechPosts, hideNoSpeechOn, withoutNoSpeech } from "./speechFilter";
+import { findNoSpeechVideos } from "../transcripts/sharedTranscriptStore";
 import { eq } from "drizzle-orm";
 import { z } from "zod";
 import {
@@ -292,21 +294,25 @@ export const viralPostsRouter = router({
         feed = await getOrCreateDailyFeed({ ...request, force: true });
       }
 
-      const withFallback = await withNonEmptyFeedFallback({
+      const fallback = await withNonEmptyFeedFallback({
         userId: ctx.user.id,
         localDate: input.localDate,
         feed,
       });
+      // Remake needs speech: drop videos known to be music/visuals only.
+      const withFallback = { ...fallback, items: await dropNoSpeechPosts(fallback.items) };
       const filled =
         withFallback.items.length >= VIRAL_DAILY_FEED_MAX
           ? withFallback
           : fillFeedFromLibrary(
               withFallback,
-              await libraryPostsForUser({
-                userId: ctx.user.id,
-                workspaceId: ctx.workspaceId,
-                limit: VIRAL_DAILY_FEED_MAX,
-              })
+              await dropNoSpeechPosts(
+                await libraryPostsForUser({
+                  userId: ctx.user.id,
+                  workspaceId: ctx.workspaceId,
+                  limit: VIRAL_DAILY_FEED_MAX,
+                })
+              )
             );
       // Research these creators in the background so a click opens instantly.
       void requestPrefetchForPosts(filled.items);
@@ -331,12 +337,15 @@ export const viralPostsRouter = router({
       })
     )
     .query(async ({ ctx, input }) => {
-      return getFeedHistory({
+      const history = await getFeedHistory({
         userId: ctx.user.id,
         excludeLocalDate: input.excludeLocalDate,
         cursor: input.cursor,
         limit: input.limit,
       });
+      if (!hideNoSpeechOn()) return history;
+      const noSpeech = await findNoSpeechVideos(history.feeds.flatMap(f => f.items));
+      return { ...history, feeds: history.feeds.map(f => ({ ...f, items: withoutNoSpeech(f.items, noSpeech) })) };
     }),
 
   /** Creator Research → Explore creators: TikTok/YouTube creators already in the library (no provider calls). */
@@ -353,17 +362,20 @@ export const viralPostsRouter = router({
 
   browse: viralPostsProcedure.query(async ({ ctx }) => {
     const browse = await browseViralPosts(ctx.user.id);
+    const poolItems = await dropNoSpeechPosts(browse.items);
     // Today's pool results first; the shared library fills the rest.
     const items =
-      browse.items.length >= EXPLORE_LIBRARY_LIMIT
-        ? browse.items
+      poolItems.length >= EXPLORE_LIBRARY_LIMIT
+        ? poolItems
         : appendLibraryPosts(
-            browse.items,
-            await libraryPostsForUser({
-              userId: ctx.user.id,
-              workspaceId: ctx.workspaceId,
-              limit: EXPLORE_LIBRARY_LIMIT,
-            }),
+            poolItems,
+            await dropNoSpeechPosts(
+              await libraryPostsForUser({
+                userId: ctx.user.id,
+                workspaceId: ctx.workspaceId,
+                limit: EXPLORE_LIBRARY_LIMIT,
+              })
+            ),
             EXPLORE_LIBRARY_LIMIT
           );
     void requestPrefetchForPosts(items);
@@ -384,7 +396,7 @@ export const viralPostsRouter = router({
         userId: ctx.user.id,
         query: input.query,
       });
-      let items = result.items.filter((i) => isViralPostsV1Platform(i.platform));
+      let items = await dropNoSpeechPosts(result.items.filter((i) => isViralPostsV1Platform(i.platform)));
       if (input.rising) {
         items = items.filter(
           (i) =>
