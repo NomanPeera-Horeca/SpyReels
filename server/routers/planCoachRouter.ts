@@ -786,6 +786,15 @@ export const studioRouter = router({
       })
     )
     .mutation(async ({ ctx, input }) => {
+      // Check the monthly limit before any AI work: otherwise the person waits
+      // ~30 s (and we pay for the strategy calls) just to be told no.
+      const usageCheck = await checkUsageLimit(ctx.user.id, "recreateCount", ctx.user.openId);
+      if (!usageCheck.allowed) {
+        throw new TRPCError({
+          code: "FORBIDDEN",
+          message: `You've reached your monthly AI script limit (${usageCheck.used}/${usageCheck.limit}). Upgrade for more.`,
+        });
+      }
       const run = () =>
         generateCoachScriptWithProgress({
           userId: ctx.user.id,

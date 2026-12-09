@@ -10,7 +10,7 @@
  * Safe before migration 0109: a missing table makes every call a no-op
  * (lookups return null, saves are skipped). Never throws into the caller.
  */
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 import { sharedTranscripts } from "../../drizzle/viralLibrarySchema";
 import { getDb } from "../db";
 
@@ -142,5 +142,46 @@ export async function saveSharedTranscript(
       platform: key.platform,
       error: err instanceof Error ? err.message : String(err),
     });
+  }
+}
+
+/** "platform:sourceId" for the shared-transcript keys used below. */
+export function speechKeyOf(platform: string, sourceId: string): string {
+  return `${platform.trim().toLowerCase()}:${sourceId.trim()}`;
+}
+
+/**
+ * Which of these public videos are known to have no speech (Deepgram said so
+ * when someone transcribed them). Unknown videos are not included. One query;
+ * never throws (an empty set on any problem, so nothing is hidden).
+ */
+export async function findNoSpeechVideos(
+  videos: ReadonlyArray<{ platform: string; sourceId: string }>
+): Promise<Set<string>> {
+  const keys = videos
+    .map(v => sharedTranscriptKey(v.platform, v.sourceId))
+    .filter((k): k is NonNullable<typeof k> => k != null);
+  if (keys.length === 0) return new Set();
+  try {
+    const db = await ready();
+    if (!db) return new Set();
+    const ids = [...new Set(keys.map(k => k.sourceId))];
+    const platforms = [...new Set(keys.map(k => k.platform))];
+    const rows = await db
+      .select({ platform: sharedTranscripts.platform, sourceId: sharedTranscripts.sourceId })
+      .from(sharedTranscripts)
+      .where(
+        and(
+          inArray(sharedTranscripts.platform, platforms),
+          inArray(sharedTranscripts.sourceId, ids),
+          eq(sharedTranscripts.status, "no_speech")
+        )
+      );
+    return new Set(rows.map(r => speechKeyOf(r.platform, r.sourceId)));
+  } catch (err) {
+    console.warn("[sharedTranscripts] no_speech_lookup_failed", {
+      error: err instanceof Error ? err.message : String(err),
+    });
+    return new Set();
   }
 }
