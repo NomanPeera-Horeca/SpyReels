@@ -1,0 +1,8 @@
+{
+  "name": "spyreels-ux-audit",
+  "private": true,
+  "description": "Isolated PostHog replay reconstruction for /ux-audit. Not part of the app build.",
+  "dependencies": {
+    "@posthog/rrweb": "0.0.60"
+  }
+}
