@@ -2,7 +2,8 @@ import json, sys, collections, re
 from urllib.parse import unquote
 d = json.load(open(sys.argv[1]))
 evs = sorted([e for w in d.values() for e in w], key=lambda e: e['timestamp'])
-t0 = 1796692110150
+# Session start = earliest event (was hard-coded to the first audited session).
+t0 = evs[0]['timestamp'] if evs else 0
 def t(ms): s=(ms-t0)/1000; return f"{int(s//60):02d}:{s%60:05.2f}"
 plug = collections.Counter(e['data'].get('plugin') for e in evs if e['type']==6)
 print('plugins', plug)
@@ -23,4 +24,4 @@ for e in evs:
                 n=unquote(r.get('name',''))
                 n=re.sub(r'input=.*','input=…',n)
                 if any(x in n for x in ('.js','.css','.woff','.png','.svg','.webp','.jpg','posthog','/flags','clarity','logrocket','/e/?','/i/v0','google')): continue
-                print(t(r.get('startTime') and int(t0+0) or e['timestamp']) if False else t(e['timestamp']),'NET',r.get('method'),r.get('responseStatus'),f"{r.get('duration',0):.0f}ms" if r.get('duration') is not None else '',n[:150])
+                print(t(e['timestamp']),'NET',r.get('method'),r.get('responseStatus'),f"{r.get('duration',0):.0f}ms" if r.get('duration') is not None else '',n[:150])
