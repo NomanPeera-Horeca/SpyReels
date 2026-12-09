@@ -3,7 +3,23 @@ import { appOrigin } from "@shared/spyreelsOrigins";
 
 let resendClient: Resend | null = null;
 
-function getResend(): Resend {
+type SendPayload = Parameters<Resend["emails"]["send"]>[0];
+type SendResult = Awaited<ReturnType<Resend["emails"]["send"]>>;
+
+/**
+ * Resend reports most failures (rejected key, unverified sender, bad
+ * address) in the result, not by throwing. Callers here all `await` the
+ * send and treat "no throw" as delivered, so an invalid key used to fail
+ * silently (password resets, welcome emails, owner alerts). Throw instead.
+ * Pure; exported for tests.
+ */
+export function throwOnResendError(result: SendResult): SendResult {
+  const err = (result as { error?: { message?: string; name?: string } | null })?.error;
+  if (err) throw new Error(`Resend rejected the email: ${err.message ?? err.name ?? "unknown error"}`);
+  return result;
+}
+
+function getResend(): { emails: { send: (payload: SendPayload) => Promise<SendResult> } } {
   const key = process.env.RESEND_API_KEY?.trim();
   if (!key) {
     throw new Error("RESEND_API_KEY is not configured");
@@ -11,7 +27,12 @@ function getResend(): Resend {
   if (!resendClient) {
     resendClient = new Resend(key);
   }
-  return resendClient;
+  const client = resendClient;
+  return {
+    emails: {
+      send: async (payload: SendPayload) => throwOnResendError(await client.emails.send(payload)),
+    },
+  };
 }
 
 export async function sendWelcomeEmail(toEmail: string, firstName: string) {

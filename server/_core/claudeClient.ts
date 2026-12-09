@@ -55,9 +55,18 @@ function errorStatus(err: unknown): number | undefined {
   return typeof s === "number" ? s : undefined;
 }
 
-/** Out of credit or billing problem. Pure; exported for tests. */
+/**
+ * Claude refused because the account is out of credit. Only Anthropic's own
+ * signals count: the "credit balance is too low" message, a `billing_error`
+ * error type, or HTTP 402. The word "billing" alone is not enough: before
+ * Dec 2026 any error text mentioning billing (a prompt about billing, a
+ * proxy page) raised a false "out of credit" alert. Pure; exported for tests.
+ */
 export function isCreditError(err: unknown): boolean {
-  return /credit balance is too low|billing/i.test(errorText(err));
+  if (/credit balance is too low/i.test(errorText(err))) return true;
+  if (errorStatus(err) === 402) return true;
+  const type = (err as { error?: { error?: { type?: unknown }; type?: unknown } })?.error;
+  return type?.error?.type === "billing_error" || type?.type === "billing_error";
 }
 
 /** The OpenAI backup refused because OpenAI is out of credit. Pure; exported for tests. */

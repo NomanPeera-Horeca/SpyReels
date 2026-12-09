@@ -10,7 +10,7 @@ describe("Signup Notification", () => {
   it("notifyOwnerViaTelegram does not throw when bot token is missing", async () => {
     // With no token configured in test env, it should silently return
     const { notifyOwnerViaTelegram } = await import("./telegramBot");
-    await expect(notifyOwnerViaTelegram("test message")).resolves.toBeUndefined();
+    await expect(notifyOwnerViaTelegram("test message")).resolves.toBe("not_configured");
   });
 
   it("oauth callback imports notifyOwner and notifyOwnerViaTelegram", async () => {

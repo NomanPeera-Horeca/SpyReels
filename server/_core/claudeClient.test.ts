@@ -12,6 +12,7 @@ import {
   callerHint,
   cleanRequestText,
   describeClaudeFailure,
+  isCreditError,
   claudeOutOfCredit,
   claudeUnavailable,
   createClaudeClient,
@@ -98,13 +99,27 @@ describe("claudeClient backup", () => {
     warn.mockRestore();
   });
 
+  it("counts only Anthropic's own out-of-credit signals as a credit error", () => {
+    const anthropic = Object.assign(
+      new Error('400 {"type":"error","error":{"type":"invalid_request_error","message":"Your credit balance is too low to access the Anthropic API."}}'),
+      { status: 400 }
+    );
+    expect(isCreditError(anthropic)).toBe(true);
+    expect(isCreditError(Object.assign(new Error("payment required"), { status: 402 }))).toBe(true);
+    expect(isCreditError(Object.assign(new Error("x"), { status: 400, error: { error: { type: "billing_error" } } }))).toBe(true);
+    // The word "billing" alone used to raise a false out-of-credit alert.
+    expect(isCreditError(Object.assign(new Error("400 prompt mentions billing"), { status: 400 }))).toBe(false);
+    expect(isCreditError(Object.assign(new Error("Overloaded"), { status: 529 }))).toBe(false);
+    expect(isCreditError(Object.assign(new Error("rate limited"), { status: 429 }))).toBe(false);
+  });
+
   it("describes a failure with the API error type and request id", () => {
     const err = Object.assign(new Error("400 billing issue"), { status: 400, requestID: "req_1", error: { error: { type: "invalid_request_error" } } });
     expect(describeClaudeFailure(err, { model: "m" }, "a.ts:1")).toEqual({
       model: "m",
       status: 400,
       errorType: "invalid_request_error",
-      treatedAsCredit: true,
+      treatedAsCredit: false,
       message: "400 billing issue",
       requestId: "req_1",
       caller: "a.ts:1",
