@@ -139,6 +139,7 @@ export const youtubeScrapeRouter = router({
             runYouTubeScrapeJob(jobId, ctx.user.id, ctx.workspaceId, handle, {
               timeframeDays,
               replaceExisting: seeded,
+              refundOnFailure: true,
             }),
         });
 

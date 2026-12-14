@@ -1,6 +1,7 @@
 import { and, eq } from "drizzle-orm";
 import { tiktokScrapeJobs, tiktokVideos } from "../../drizzle/schema";
 import { getDb } from "../db";
+import { shouldRefundVideoPlatformFailure } from "../scrapeFailureReason";
 import { scrapeTikTokVideos } from "../tiktok";
 import { ensureProfilePicOnR2 } from "../profilePicR2";
 import { mirrorTiktokThumbnailsBounded } from "./mediaMirror";
@@ -21,7 +22,14 @@ export async function runTikTokScrapeJob(
   userId: number,
   workspaceId: string,
   handle: string,
-  options?: { maxVideos?: number; timeoutMs?: number; timeframeDays?: number; replaceExisting?: boolean }
+  options?: {
+    maxVideos?: number;
+    timeoutMs?: number;
+    timeframeDays?: number;
+    replaceExisting?: boolean;
+    /** A user's own research (not a prefetch or refresh): may refund on failure. */
+    refundOnFailure?: boolean;
+  }
 ): Promise<void> {
   const db = await getDb();
   if (!db) return;
@@ -211,6 +219,23 @@ export async function runTikTokScrapeJob(
         `[runTikTokScrapeJob ${jobId}] failed to mark job failed:`,
         updateError
       );
+    }
+    if (
+      shouldRefundVideoPlatformFailure({
+        refundOnFailure: options?.refundOnFailure,
+        replaceExisting: options?.replaceExisting,
+        videosSaved: videosPersistedCount,
+      })
+    ) {
+      try {
+        const { decrementUsage } = await import("../stripe/stripe-service");
+        await decrementUsage(userId, "scrapeCount");
+        console.warn(
+          `[runTikTokScrapeJob ${jobId}] refunded scrapeCount for user ${userId} (nothing found)`
+        );
+      } catch (refundErr) {
+        console.error(`[runTikTokScrapeJob ${jobId}] refund failed:`, refundErr);
+      }
     }
   }
 }

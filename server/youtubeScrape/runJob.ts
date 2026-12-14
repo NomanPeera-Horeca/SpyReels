@@ -1,6 +1,7 @@
 import { eq } from "drizzle-orm";
 import { youtubeScrapeJobs, youtubeVideos } from "../../drizzle/schema";
 import { getDb } from "../db";
+import { shouldRefundVideoPlatformFailure } from "../scrapeFailureReason";
 import { scrapeYouTubeShorts } from "../youtube";
 
 function failureMessageForHandle(handle: string, message: string): string {
@@ -16,7 +17,14 @@ export async function runYouTubeScrapeJob(
   userId: number,
   workspaceId: string,
   handle: string,
-  options?: { maxVideos?: number; timeoutMs?: number; timeframeDays?: number; replaceExisting?: boolean }
+  options?: {
+    maxVideos?: number;
+    timeoutMs?: number;
+    timeframeDays?: number;
+    replaceExisting?: boolean;
+    /** A user's own research (not a prefetch or refresh): may refund on failure. */
+    refundOnFailure?: boolean;
+  }
 ): Promise<void> {
   const db = await getDb();
   if (!db) return;
@@ -190,6 +198,23 @@ export async function runYouTubeScrapeJob(
         `[runYouTubeScrapeJob ${jobId}] failed to mark job failed:`,
         updateError
       );
+    }
+    if (
+      shouldRefundVideoPlatformFailure({
+        refundOnFailure: options?.refundOnFailure,
+        replaceExisting: options?.replaceExisting,
+        videosSaved: videosPersistedCount,
+      })
+    ) {
+      try {
+        const { decrementUsage } = await import("../stripe/stripe-service");
+        await decrementUsage(userId, "scrapeCount");
+        console.warn(
+          `[runYouTubeScrapeJob ${jobId}] refunded scrapeCount for user ${userId} (nothing found)`
+        );
+      } catch (refundErr) {
+        console.error(`[runYouTubeScrapeJob ${jobId}] refund failed:`, refundErr);
+      }
     }
   }
 }
