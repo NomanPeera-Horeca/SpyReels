@@ -132,7 +132,10 @@ export default function AiCoach() {
   } | null>(null);
   const [historyOpen, setHistoryOpen] = useState(false);
   const [savedLibraryScriptId, setSavedLibraryScriptId] = useState<number | null>(null);
-  const [postDate, setPostDate] = useState<Date | undefined>(() => pickDefaultPostSchedule().postDate);
+  const [postDate, setPostDateState] = useState<Date | undefined>(() => pickDefaultPostSchedule().postDate);
+  // Same calendar moment = no update, so re-running the defaults never re-renders.
+  const setPostDate = (next: Date | undefined) =>
+    setPostDateState((prev) => (prev?.getTime() === next?.getTime() ? prev : next));
   const [postTime, setPostTime] = useState("09:00");
   const [saveNotes, setSaveNotes] = useState("");
   const [filmNowPending, setFilmNowPending] = useState(false);
@@ -173,7 +176,10 @@ export default function AiCoach() {
     [onboardingStateRaw, homeIdeas]
   );
 
-  const planCards = planData?.cards ?? [];
+  // Stable while loading: a fresh [] each render re-ran the schedule effect
+  // below on every render (new Date each time), an endless render loop that
+  // crashed Ask Agent when a question was sent before the plan had loaded.
+  const planCards = useMemo(() => planData?.cards ?? [], [planData?.cards]);
   const recentScripts = historyData?.scripts ?? [];
 
   const modeActions = useMemo(() => {
