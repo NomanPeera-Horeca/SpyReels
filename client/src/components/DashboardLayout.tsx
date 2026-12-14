@@ -475,6 +475,7 @@ function DashboardLayoutContent({
     businessDescription: onboardingStateQuery.data?.businessDescription,
     targetAudience: onboardingStateQuery.data?.targetAudience,
     selectedNicheSlugs: onboardingStateQuery.data?.selectedNicheSlugs,
+    activeNicheLabel: onboardingStateQuery.data?.activeNicheLabel,
   });
   const nicheLabel =
     homeV2 && homeContextQuery.data?.nicheLabel

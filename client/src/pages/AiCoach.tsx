@@ -1173,6 +1173,7 @@ export default function AiCoach() {
           niche: resolvePrimaryNicheLabel({
             businessDescription: onboardingState?.businessDescription,
             selectedNicheSlugs: onboardingState?.selectedNicheSlugs,
+            activeNicheLabel: onboardingState?.activeNicheLabel,
           }) || undefined,
           postDate,
           onPostDateChange: setPostDate,

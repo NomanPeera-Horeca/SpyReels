@@ -5,6 +5,8 @@ export type PrimaryNicheInput = {
   businessDescription?: string | null;
   targetAudience?: string | null;
   selectedNicheSlugs?: string[] | null;
+  /** The active profile's niche from onboarding (onboarding.getState). */
+  activeNicheLabel?: string | null;
 };
 
 /**
@@ -27,6 +29,11 @@ export function resolvePrimaryNicheSlug(input: PrimaryNicheInput): string {
 }
 
 export function resolvePrimaryNicheLabel(input: PrimaryNicheInput): string {
+  // The niche the user confirmed in onboarding wins. Without it, a user who
+  // never saved a business description fell through to the
+  // "business-entrepreneurship" default whatever their real niche was.
+  const active = input.activeNicheLabel?.trim();
+  if (active) return active;
   return formatReelTaxonomyLabel(resolvePrimaryNicheSlug(input));
 }
 

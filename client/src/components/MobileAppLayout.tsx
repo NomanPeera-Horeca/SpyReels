@@ -146,6 +146,7 @@ function MobileAppLayoutShell({ children }: { children: React.ReactNode }) {
     businessDescription: onboardingStateQuery.data?.businessDescription,
     targetAudience: onboardingStateQuery.data?.targetAudience,
     selectedNicheSlugs: onboardingStateQuery.data?.selectedNicheSlugs,
+    activeNicheLabel: onboardingStateQuery.data?.activeNicheLabel,
   });
 
   const targetAudience = onboardingStateQuery.data?.targetAudience?.trim() || null;
