@@ -245,6 +245,7 @@ export const tiktokScrapeRouter = router({
             runTikTokScrapeJob(jobId, ctx.user.id, ctx.workspaceId, handle, {
               timeframeDays,
               replaceExisting: seeded,
+              refundOnFailure: true,
             }),
         });
 

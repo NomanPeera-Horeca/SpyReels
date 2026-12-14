@@ -109,6 +109,8 @@ export async function defaultCreatorScanRunners(): Promise<CreatorScanRunners> {
       await runTikTokScrapeJob(p.jobId, p.userId, p.workspaceId, p.handle, {
         timeframeDays: p.timeframeDays,
         replaceExisting: Boolean(p.replaceExisting),
+        // creator_scan jobs only come from a user starting a research.
+        refundOnFailure: true,
       });
     },
     youtube: async (p) => {
@@ -117,6 +119,8 @@ export async function defaultCreatorScanRunners(): Promise<CreatorScanRunners> {
       await runYouTubeScrapeJob(p.jobId, p.userId, p.workspaceId, p.handle, {
         timeframeDays: p.timeframeDays,
         replaceExisting: Boolean(p.replaceExisting),
+        // creator_scan jobs only come from a user starting a research.
+        refundOnFailure: true,
       });
     },
   };

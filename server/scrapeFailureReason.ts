@@ -82,14 +82,53 @@ export function instagramFailureLogReason(
     : storedReason;
 }
 
+/**
+ * REFUND_FAILED_RESEARCH switch (off by default). When on, a research that
+ * found nothing because the account is private or does not exist gives the
+ * credit back. A free user only gets 2 a month, so one typo should not cost
+ * half of them.
+ */
+export function refundFailedResearchEnabled(
+  env: NodeJS.ProcessEnv = process.env
+): boolean {
+  return /^(1|true|on|yes)$/i.test((env.REFUND_FAILED_RESEARCH ?? "").trim());
+}
+
 export function shouldRefundInstagramFailure(
   error: unknown,
-  storedReason: ScrapeFailureReason
+  storedReason: ScrapeFailureReason,
+  env: NodeJS.ProcessEnv = process.env
 ): boolean {
   const name = instagramErrorName(error);
+  if (
+    refundFailedResearchEnabled(env) &&
+    (storedReason === "handle_not_found" || storedReason === "account_private")
+  ) {
+    return true;
+  }
   return (
     storedReason === "instagram_rate_limited" ||
     name === "InstagramProviderError" ||
     name === "InstagramRestrictedMediaError"
+  );
+}
+
+/**
+ * TikTok and YouTube never refunded a failed research. With the switch on,
+ * give the credit back when a user's own research failed and saved nothing
+ * (private, not found, or the data provider failing). Refresh runs
+ * (replaceExisting) already showed results, so they keep the charge.
+ */
+export function shouldRefundVideoPlatformFailure(input: {
+  refundOnFailure?: boolean;
+  replaceExisting?: boolean;
+  videosSaved: number;
+  env?: NodeJS.ProcessEnv;
+}): boolean {
+  return (
+    refundFailedResearchEnabled(input.env) &&
+    Boolean(input.refundOnFailure) &&
+    !input.replaceExisting &&
+    input.videosSaved === 0
   );
 }

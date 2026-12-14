@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { classifyScrapeFailureMessage } from "./scrapeFailureReason";
+import {
+  classifyScrapeFailureMessage,
+  shouldRefundInstagramFailure,
+  shouldRefundVideoPlatformFailure,
+} from "./scrapeFailureReason";
 
 describe("classifyScrapeFailureMessage", () => {
   it("classifies confirmed missing handles", () => {
@@ -46,5 +50,32 @@ describe("classifyScrapeFailureMessage", () => {
     expect(
       classifyScrapeFailureMessage("Instagram rate limit reached. Please wait a few minutes and try again.")
     ).toBe("instagram_rate_limited");
+  });
+});
+
+describe("REFUND_FAILED_RESEARCH switch", () => {
+  const on = { REFUND_FAILED_RESEARCH: "true" } as NodeJS.ProcessEnv;
+  const off = {} as NodeJS.ProcessEnv;
+  const privateErr = Object.assign(new Error("private"), { name: "InstagramPrivateAccountError" });
+
+  it("keeps the old Instagram behaviour when off", () => {
+    expect(shouldRefundInstagramFailure(privateErr, "account_private", off)).toBe(false);
+    expect(shouldRefundInstagramFailure(new Error("x"), "handle_not_found", off)).toBe(false);
+    expect(shouldRefundInstagramFailure(new Error("x"), "instagram_rate_limited", off)).toBe(true);
+  });
+
+  it("refunds private and not-found Instagram research when on", () => {
+    expect(shouldRefundInstagramFailure(privateErr, "account_private", on)).toBe(true);
+    expect(shouldRefundInstagramFailure(new Error("x"), "handle_not_found", on)).toBe(true);
+    expect(shouldRefundInstagramFailure(new Error("x"), "account_too_large", on)).toBe(false);
+  });
+
+  it("refunds a user's TikTok/YouTube research only when on and nothing was found", () => {
+    const base = { refundOnFailure: true, videosSaved: 0 };
+    expect(shouldRefundVideoPlatformFailure({ ...base, env: off })).toBe(false);
+    expect(shouldRefundVideoPlatformFailure({ ...base, env: on })).toBe(true);
+    expect(shouldRefundVideoPlatformFailure({ ...base, videosSaved: 3, env: on })).toBe(false);
+    expect(shouldRefundVideoPlatformFailure({ ...base, replaceExisting: true, env: on })).toBe(false);
+    expect(shouldRefundVideoPlatformFailure({ videosSaved: 0, env: on })).toBe(false);
   });
 });
