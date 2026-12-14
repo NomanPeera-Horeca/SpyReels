@@ -18,13 +18,35 @@ let draining = false;
 
 const delay = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
-async function processNext(): Promise<boolean> {
+type ClaimFilter = Pick<Parameters<typeof claimNextDurableJob>[0], "includeJobTypes" | "excludeJobTypes">;
+
+/**
+ * Main lane: every job type except Creator Radar refreshes (claimed by the web
+ * serial poller by default, so provider scrapes stay rate-limited and survive
+ * deploys independently) and customer creator scans (own lane below).
+ */
+const MAIN_LANE: ClaimFilter = { excludeJobTypes: ["creator_radar_refresh", "creator_scan"] };
+
+/**
+ * Customer creator scans get their own lanes so a waiting customer never sits
+ * behind long AI jobs (scripts, carousels).
+ */
+const CREATOR_SCAN_LANE: ClaimFilter = { includeJobTypes: ["creator_scan"] };
+const creatorScanPollMs = Number(process.env.DURABLE_CREATOR_SCAN_POLL_MS ?? 2_000);
+/**
+ * Scans running at once on this worker (default 2, max 3, the web's own cap).
+ * Video copies inside them still run one at a time (SAFE_VIDEO_COPY).
+ */
+const creatorScanConcurrency = Math.min(
+  3,
+  Math.max(1, Number.parseInt(process.env.DURABLE_CREATOR_SCAN_CONCURRENCY ?? "2", 10) || 2)
+);
+
+async function processNext(filter: ClaimFilter = MAIN_LANE): Promise<boolean> {
   const job = await claimNextDurableJob({
     workerId,
     leaseSeconds,
-    // Creator Radar refreshes are claimed by the web serial poller by default
-    // so provider scrapes stay rate-limited and survive deploys independently.
-    excludeJobTypes: ["creator_radar_refresh"],
+    ...filter,
   });
   if (!job) return false;
 
@@ -64,17 +86,27 @@ async function run(): Promise<void> {
       `[durableJobs] creator canary replay jobId=${replayJobId} replayed=${replayed}`
     );
   }
+  await Promise.all([
+    runLane("main", MAIN_LANE, pollMs),
+    ...Array.from({ length: creatorScanConcurrency }, (_, i) =>
+      runLane(`creator_scan_${i + 1}`, CREATOR_SCAN_LANE, creatorScanPollMs)
+    ),
+  ]);
+  console.info("[durableJobs] worker drained");
+}
+
+async function runLane(name: string, filter: ClaimFilter, idleMs: number): Promise<void> {
+  console.info(`[durableJobs] lane ${name} started`);
   while (!draining) {
     try {
-      const worked = await processNext();
-      if (!worked) await delay(pollMs);
+      const worked = await processNext(filter);
+      if (!worked) await delay(idleMs);
     } catch (error) {
       if (!isTransientLockConflict(error)) throw error;
-      console.warn("[durableJobs] transient claim conflict");
-      await delay(pollMs);
+      console.warn(`[durableJobs] transient claim conflict (lane ${name})`);
+      await delay(idleMs);
     }
   }
-  console.info("[durableJobs] worker drained");
 }
 
 function startDrain(signal: string): void {

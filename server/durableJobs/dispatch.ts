@@ -11,11 +11,13 @@ const FLAG_BY_JOB_TYPE: Record<PilotJobType, string> = {
   queue_safety_probe: "DURABLE_QUEUE_SAFETY_PROBE_ENABLED",
   profile_analysis: "DURABLE_QUEUE_PERSONALIZATION_ENABLED",
   personalization_recommendations: "DURABLE_QUEUE_PERSONALIZATION_ENABLED",
+  creator_scan: "DURABLE_QUEUE_CREATOR_SCAN_ENABLED",
 };
 
 const ROLLOUT_PERCENT_ENV_BY_JOB_TYPE: Partial<Record<PilotJobType, string>> = {
   creator_discovery: "DURABLE_QUEUE_CREATOR_DISCOVERY_ROLLOUT_PERCENT",
   carousel_generation: "DURABLE_QUEUE_CAROUSEL_ROLLOUT_PERCENT",
+  creator_scan: "DURABLE_QUEUE_CREATOR_SCAN_ROLLOUT_PERCENT",
 };
 
 function rolloutPercent(jobType: PilotJobType): number | null {
@@ -71,6 +73,7 @@ export async function dispatchPilotJob(input: {
   jobType: PilotJobType;
   idempotencyKey: string;
   payload: unknown;
+  maxAttempts?: number;
   rolloutKey?: string;
   runInline: () => Promise<void>;
   onInlineError: (error: unknown) => void;
@@ -80,6 +83,7 @@ export async function dispatchPilotJob(input: {
       jobType: input.jobType,
       idempotencyKey: input.idempotencyKey,
       payload: input.payload,
+      maxAttempts: input.maxAttempts,
     });
     return "durable";
   }

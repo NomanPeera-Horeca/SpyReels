@@ -8,6 +8,7 @@ export const PILOT_JOB_TYPES = [
   "queue_safety_probe",
   "profile_analysis",
   "personalization_recommendations",
+  "creator_scan",
 ] as const;
 
 export type PilotJobType = (typeof PILOT_JOB_TYPES)[number];

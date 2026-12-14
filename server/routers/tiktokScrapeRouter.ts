@@ -21,6 +21,7 @@ import {
   TIKTOK_HANDLE_INVALID_MESSAGE,
 } from "../../shared/socialHandles";
 import { seedFromRecentResearch } from "../research/recentResearchSeed";
+import { startCreatorScan } from "../durableJobs/creatorScan";
 
 type PublicTikTokProfilePreviewPayload =
   | {
@@ -227,14 +228,24 @@ export const tiktokScrapeRouter = router({
             timeframeDays,
           })) > 0;
 
-        runTikTokScrapeJob(
-          jobId,
-          ctx.user.id,
-          ctx.workspaceId,
-          handle,
-          { timeframeDays, replaceExisting: seeded }
-        ).catch((error) => {
-          console.error(`TikTok scrape job ${jobId} failed:`, error);
+        // On the worker when the creator_scan rollout picks this user,
+        // otherwise here as before.
+        await startCreatorScan({
+          payload: {
+            platform: "tiktok",
+            jobId,
+            userId: ctx.user.id,
+            workspaceId: ctx.workspaceId,
+            handle,
+            timeframeDays,
+            replaceExisting: seeded,
+          },
+          rolloutKey: String(ctx.user.id),
+          runInline: () =>
+            runTikTokScrapeJob(jobId, ctx.user.id, ctx.workspaceId, handle, {
+              timeframeDays,
+              replaceExisting: seeded,
+            }),
         });
 
         return seeded ? { jobId, seededFromRecent: true as const } : { jobId };
