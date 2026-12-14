@@ -2,6 +2,7 @@ import { eq } from "drizzle-orm";
 import { tiktokVideos } from "../drizzle/schema";
 import { getDb } from "./db";
 import { r2ObjectPublicUrl, storageHead, storagePut } from "./storage";
+import { copyVideoToR2, safeVideoCopyEnabled } from "./media/safeVideoCopy";
 import { MAX_VIDEO_DOWNLOAD_BYTES } from "./reelVideoR2";
 
 const DOWNLOAD_TIMEOUT_MS = 5 * 60 * 1000;
@@ -46,6 +47,17 @@ export async function ensureTiktokVideoOnR2(
 
   try {
     if (await storageHead(key)) return r2ObjectPublicUrl(key);
+
+    if (safeVideoCopyEnabled()) {
+      const copied = await copyVideoToR2({
+        key,
+        sourceUrl: src,
+        maxBytes: MAX_VIDEO_DOWNLOAD_BYTES,
+        timeoutMs: DOWNLOAD_TIMEOUT_MS,
+        label: "tiktok",
+      });
+      return copied.outcome === "copied" && copied.url ? copied.url : src;
+    }
 
     const { gotScraping: gs } = await import("got-scraping");
     const res = await gs({

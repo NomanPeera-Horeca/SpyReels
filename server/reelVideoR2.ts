@@ -2,6 +2,7 @@ import { eq, inArray } from "drizzle-orm";
 import { reels } from "../drizzle/schema";
 import { getDb } from "./db";
 import { r2ObjectPublicUrl, storageHead, storagePut } from "./storage";
+import { copyVideoToR2, safeVideoCopyEnabled } from "./media/safeVideoCopy";
 
 /** Do not buffer larger videos server-side — mirrors best-effort only. */
 export const MAX_VIDEO_DOWNLOAD_BYTES = 120 * 1024 * 1024; // 120 MiB
@@ -92,6 +93,17 @@ export async function ensureReelVideoOnR2(
 
   try {
     if (await storageHead(key)) return r2ObjectPublicUrl(key);
+
+    if (safeVideoCopyEnabled()) {
+      const copied = await copyVideoToR2({
+        key,
+        sourceUrl: src,
+        maxBytes: MAX_VIDEO_DOWNLOAD_BYTES,
+        timeoutMs: DOWNLOAD_TIMEOUT_MS,
+        label: "reel",
+      });
+      return copied.outcome === "copied" && copied.url ? copied.url : src;
+    }
 
     const { gotScraping: gs } = await import("got-scraping");
     const res = await gs({
