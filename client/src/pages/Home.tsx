@@ -58,6 +58,7 @@ import TikTokResearch from "@/pages/TikTokResearch";
 import YouTubeResearch from "@/pages/YouTubeResearch";
 import { clearResearchPendingHandle, peekResearchPendingHandle } from "@/lib/researchPendingHandle";
 import { parseResearchIntent } from "@shared/researchIntent";
+import { defaultExploreNicheSlug } from "@shared/exploreNicheDefault";
 
 function formatCount(n: number): string {
   if (n >= 1_000_000)
@@ -385,20 +386,26 @@ export default function Home() {
 
   useEffect(() => {
     if (initializedNicheDefaultRef.current) return;
-
-    const selectedNicheSlugs = onboardingStateQuery.data?.selectedNicheSlugs ?? [];
-    if (selectedNicheSlugs.length === 0) {
+    // Wait for the creator's profile: deciding before it loads always meant "all",
+    // so a restaurant creator's first view was celebrities.
+    if (onboardingStateQuery.isLoading) return;
+    const state = onboardingStateQuery.data;
+    const hasNiche = Boolean(state?.activeNicheLabel?.trim()) || (state?.selectedNicheSlugs?.length ?? 0) > 0;
+    if (!hasNiche) {
       initializedNicheDefaultRef.current = true;
       return;
     }
     if (allNiches.length === 0) return;
 
-    const firstAvailable = selectedNicheSlugs.find((slug) =>
-      allNiches.some((niche) => niche.slug === slug)
+    setSelectedNicheSlug(
+      defaultExploreNicheSlug({
+        activeNicheLabel: state?.activeNicheLabel,
+        selectedNicheSlugs: state?.selectedNicheSlugs,
+        availableSlugs: allNiches.map((niche) => niche.slug),
+      })
     );
-    setSelectedNicheSlug(firstAvailable ?? "all");
     initializedNicheDefaultRef.current = true;
-  }, [allNiches, onboardingStateQuery.data?.selectedNicheSlugs]);
+  }, [allNiches, onboardingStateQuery.isLoading, onboardingStateQuery.data]);
 
   const onboardingState = onboardingStateQuery.data;
   const showHintCard = Boolean(
