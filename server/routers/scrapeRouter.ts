@@ -18,6 +18,7 @@ import { and, not, sql, eq, inArray, or } from "drizzle-orm";
 import { maybeMarkFirstSpyCompleted } from "./_shared";
 import { scheduleCreatorRadarRefresh } from "../creatorRadarRefreshQueue";
 import { getCreatorRadarReconciliationDays } from "../creatorRadarReconciliation";
+import { startCreatorScan } from "../durableJobs/creatorScan";
 
 async function uploadReelThumbnailsBounded(
   items: Array<{ shortcode: string; thumbnailUrl: string }>,
@@ -677,10 +678,22 @@ export const scrapeRouter = router({
               })) > 0;
           }
 
-          // Run scraping in background (releases the semaphore in finally).
-          runScrapeJob(jobId, ctx.user.id, normalizedHandle, input.timeframeDays).catch((err) => {
-            console.error(`Scrape job ${jobId} failed:`, err);
+          // Run scraping in background: on the worker when the creator_scan
+          // rollout picks this user, otherwise here (runScrapeJob releases the
+          // semaphore in finally). A queued scan does no work in this process,
+          // so its slot is released straight away.
+          const mode = await startCreatorScan({
+            payload: {
+              platform: "instagram",
+              jobId,
+              userId: ctx.user.id,
+              handle: normalizedHandle,
+              timeframeDays: input.timeframeDays,
+            },
+            rolloutKey: String(ctx.user.id),
+            runInline: () => runScrapeJob(jobId, ctx.user.id, normalizedHandle, input.timeframeDays),
           });
+          if (mode === "durable") releaseScrapeSlot();
           launched = true;
 
           if (seededFromFeatured) return { jobId, seededFromFeatured: true as const };

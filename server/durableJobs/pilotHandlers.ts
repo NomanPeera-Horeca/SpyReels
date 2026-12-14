@@ -218,6 +218,11 @@ registerDurableJobHandler("creator_radar_refresh", async (job: ClaimedJob) => {
   );
 });
 
+registerDurableJobHandler("creator_scan", async (job: ClaimedJob) => {
+  const { runCreatorScanJob } = await import("./creatorScan");
+  await runCreatorScanJob(job.payload);
+});
+
 registerDurableJobHandler("queue_safety_probe", async (job: ClaimedJob) => {
   if (process.env.DURABLE_QUEUE_SAFETY_PROBE_ENABLED !== "true") {
     throw new Error("Queue safety probes are disabled");

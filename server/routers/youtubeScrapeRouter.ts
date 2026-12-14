@@ -14,6 +14,7 @@ import {
 } from "../featuredDemo/publicDemo";
 import { not, eq, desc, sql, and, inArray } from "drizzle-orm";
 import { seedFromRecentResearch } from "../research/recentResearchSeed";
+import { startCreatorScan } from "../durableJobs/creatorScan";
 
 
 
@@ -121,14 +122,24 @@ export const youtubeScrapeRouter = router({
             timeframeDays,
           })) > 0;
 
-        runYouTubeScrapeJob(
-          jobId,
-          ctx.user.id,
-          ctx.workspaceId,
-          handle,
-          { timeframeDays, replaceExisting: seeded }
-        ).catch((error) => {
-          console.error(`YouTube scrape job ${jobId} failed:`, error);
+        // On the worker when the creator_scan rollout picks this user,
+        // otherwise here as before.
+        await startCreatorScan({
+          payload: {
+            platform: "youtube",
+            jobId,
+            userId: ctx.user.id,
+            workspaceId: ctx.workspaceId,
+            handle,
+            timeframeDays,
+            replaceExisting: seeded,
+          },
+          rolloutKey: String(ctx.user.id),
+          runInline: () =>
+            runYouTubeScrapeJob(jobId, ctx.user.id, ctx.workspaceId, handle, {
+              timeframeDays,
+              replaceExisting: seeded,
+            }),
         });
 
         return seeded ? { jobId, seededFromRecent: true as const } : { jobId };
