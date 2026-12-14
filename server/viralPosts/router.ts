@@ -29,6 +29,7 @@ import {
 } from "./canonicalSaved";
 import { preservesEmptyTaxonomyFeed } from "../personalization/home/inventoryMatch";
 import { browseViralPosts } from "./browseService";
+import { shouldRegenerateStaleV1Feed } from "./staleFeed";
 import { LIBRARY_PLATFORMS, exploreLibraryCreators, libraryCreatorVideos } from "./exploreCreators";
 import { requestPrefetchForPosts } from "../research/prefetch";
 import { scheduleCopiesForPosts } from "./videoMirror";
@@ -120,28 +121,6 @@ async function syncCanonicalLibraryBestEffort(args: {
  * once from the current pool/ranking rules instead of serving stale YouTube or
  * one-creator/very-low-signal recommendations indefinitely.
  */
-function shouldRegenerateStaleV1Feed(feed: ViralDailyFeedResponse): boolean {
-  if (!feed.fromCache || feed.items.length === 0) return false;
-  if (feed.items.some((post) => post.platform === "youtube")) return true;
-
-  const creatorCounts = new Map<string, number>();
-  for (const post of feed.items) {
-    const key = (post.creatorId || post.creatorHandle || "")
-      .toLowerCase()
-      .replace(/^@/, "");
-    if (!key) continue;
-    const count = (creatorCounts.get(key) ?? 0) + 1;
-    creatorCounts.set(key, count);
-    if (count > 2) return true;
-  }
-
-  return feed.items.some((post) => {
-    const views = post.views ?? 0;
-    const isAccelerating =
-      post.trendStatus === "breaking-out" || post.trendStatus === "rising-fast";
-    return views > 0 && views < 500 && !isAccelerating;
-  });
-}
 
 /**
  * Reliability contract for the Today tab: never return a visually blank feed
