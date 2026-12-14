@@ -53,7 +53,14 @@ function emailBillingAlert(kind: string, message: string, now: number): void {
   lastBillingEmailAt.set(kind, now);
   void Promise.resolve()
     .then(() => sendOwnerAlertEmail(to, kind, message))
-    .catch(err => console.warn("[monitoring] billing alert email failed:", err instanceof Error ? err.message : err));
+    .then(() => {
+      deliveryCounts.set("email_sent", (deliveryCounts.get("email_sent") ?? 0) + 1);
+    })
+    .catch(err => {
+      deliveryCounts.set("email_failed", (deliveryCounts.get("email_failed") ?? 0) + 1);
+      console.warn("[monitoring] billing alert email failed:", err instanceof Error ? err.message : err);
+      console.error(`[ops] alert_undelivered channel=email reason=send_failed kind=${kind}`);
+    });
 }
 
 export function resetBillingAlertEmailsForTests(): void {
@@ -144,10 +151,41 @@ export function alertOwnerThrottled(input: AlertContext): void {
 
     void notifyOwnerViaTelegram(
       buildTelegramText(input.kind, message, input, suppressedCount)
-    );
+    )
+      .then(outcome => noteTelegramDelivery(input.kind, outcome, Date.now()))
+      .catch(() => noteTelegramDelivery(input.kind, "failed", Date.now()));
   } catch (err) {
     console.error("[monitoring] alert pipeline failed:", err);
   }
+}
+
+/**
+ * Delivery monitoring: an alert that reached nobody is itself an incident.
+ * Every Telegram outcome is counted; when an alert could not be delivered,
+ * one "[ops] alert_undelivered" line is logged (at most once an hour per
+ * reason) so log-based monitoring and the heartbeat can see that the
+ * owner is not being reached.
+ */
+const UNDELIVERED_LOG_INTERVAL_MS = 60 * 60_000;
+const deliveryCounts = new Map<string, number>();
+const lastUndeliveredLogAt = new Map<string, number>();
+
+export function noteTelegramDelivery(kind: string, outcome: string, now: number): void {
+  deliveryCounts.set(outcome, (deliveryCounts.get(outcome) ?? 0) + 1);
+  if (outcome === "sent") return;
+  const last = lastUndeliveredLogAt.get(outcome);
+  if (last !== undefined && last + UNDELIVERED_LOG_INTERVAL_MS > now) return;
+  lastUndeliveredLogAt.set(outcome, now);
+  console.error(`[ops] alert_undelivered channel=telegram reason=${outcome} kind=${kind}`);
+}
+
+export function getAlertDeliveryCounts(): Record<string, number> {
+  return Object.fromEntries(deliveryCounts);
+}
+
+export function resetAlertDeliveryForTests(): void {
+  deliveryCounts.clear();
+  lastUndeliveredLogAt.clear();
 }
 
 export function getAlertTelemetry(): {

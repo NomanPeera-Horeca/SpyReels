@@ -2,6 +2,12 @@ import { Resend } from "resend";
 
 let resendClient = null;
 
+/**
+ * Resend reports most failures (rejected key, unverified sender) in the
+ * result instead of throwing. Every caller here treats "no throw" as sent,
+ * so throw on a reported error. Same rule as email.ts (this file is still
+ * bundled for welcome, password reset and payment emails).
+ */
 function getResend() {
   const key = process.env.RESEND_API_KEY?.trim();
   if (!key) {
@@ -10,7 +16,18 @@ function getResend() {
   if (!resendClient) {
     resendClient = new Resend(key);
   }
-  return resendClient;
+  const client = resendClient;
+  return {
+    emails: {
+      send: async (payload, options) => {
+        const result = await client.emails.send(payload, options);
+        if (result && result.error) {
+          throw new Error(`Resend rejected the email: ${result.error.message || result.error.name || "unknown error"}`);
+        }
+        return result;
+      },
+    },
+  };
 }
 
 export async function sendWelcomeEmail(toEmail, firstName) {

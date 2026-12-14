@@ -45,6 +45,19 @@ async function sendMessage(chatId: string, text: string, parseMode: string = "HT
   }
 }
 
+/** Like sendMessage, but throws when Telegram does not accept the message (alerts must know). */
+async function sendMessageOrThrow(chatId: string, text: string): Promise<void> {
+  const token = ENV.telegramBotToken;
+  if (!token) throw new Error("TELEGRAM_BOT_TOKEN is not configured");
+  const res = await fetch(`${TELEGRAM_API}${token}/sendMessage`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ chat_id: chatId, text, parse_mode: "HTML", disable_web_page_preview: true }),
+    signal: AbortSignal.timeout(10_000),
+  });
+  if (!res.ok) throw new Error(`Telegram sendMessage ${res.status}: ${(await res.text()).slice(0, 200)}`);
+}
+
 // ── Combine message text for URL parsing ──
 
 type TelegramLinkEntity = {
@@ -344,28 +357,54 @@ async function getOwnerUser(): Promise<User | null> {
  * Looks up the owner's Telegram chat ID from their connected account.
  * Falls back silently if owner hasn't connected Telegram.
  */
-export async function notifyOwnerViaTelegram(message: string): Promise<void> {
+/**
+ * Operations chat for alerts (TELEGRAM_OPS_CHAT_ID). When set, alerts go
+ * straight to that chat and do not depend on a customer account existing in
+ * this database. Pure; exported for tests.
+ */
+export function opsTelegramChatId(env: Record<string, string | undefined> = process.env): string | null {
+  const id = (env.TELEGRAM_OPS_CHAT_ID ?? "").trim();
+  return /^-?\d{3,20}$/.test(id) ? id : null;
+}
+
+/** Outcome of one owner notification, for delivery monitoring. */
+export type TelegramDelivery = "sent" | "not_configured" | "no_recipient" | "failed";
+
+export async function notifyOwnerViaTelegram(message: string): Promise<TelegramDelivery> {
   const token = ENV.telegramBotToken;
-  if (!token) return;
+  if (!token) return "not_configured";
+
+  const opsChat = opsTelegramChatId();
+  if (opsChat) {
+    try {
+      await sendMessageOrThrow(opsChat, message);
+      return "sent";
+    } catch (err) {
+      console.warn("[Telegram] Ops chat notification failed:", err instanceof Error ? err.message : err);
+      return "failed";
+    }
+  }
 
   try {
     const { getTelegramConnectionByUserId } = await import("./db");
     const ownerUser = await getOwnerUser();
     if (!ownerUser) {
       console.warn("[Telegram] Owner user not found, cannot send notification");
-      return;
+      return "no_recipient";
     }
 
     const connection = await getTelegramConnectionByUserId(ownerUser.id);
     if (!connection || !connection.telegramChatId) {
       console.warn("[Telegram] Owner has no Telegram connection, skipping notification");
-      return;
+      return "no_recipient";
     }
 
-    await sendMessage(connection.telegramChatId, message);
+    await sendMessageOrThrow(connection.telegramChatId, message);
     console.log("[Telegram] Owner notification sent successfully");
+    return "sent";
   } catch (err) {
     console.warn("[Telegram] Failed to send owner notification:", err);
+    return "failed";
   }
 }
 

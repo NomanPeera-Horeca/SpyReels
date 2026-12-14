@@ -130,3 +130,7 @@ scripts/discovery-pipeline-results.json
 # E2E test credentials (contain a real password — never commit)
 tests/e2e/.env.test
 scripts/output/
+
+# /ux-audit output: customer recording data, never commit
+.ux-audit/
+tools/ux-audit/node_modules/
