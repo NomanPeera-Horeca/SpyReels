@@ -313,7 +313,10 @@ export const adminRouter = router({
           dateRangePreset: input.dateRangePreset,
           startDate: input.startDate,
           endDate: input.endDate,
-          limit: 500,
+          // Narrow to this user: the schema caps limit at 100, so asking for
+          // the whole list (limit 500) failed validation and broke this page.
+          search: user.email ?? undefined,
+          limit: 100,
           offset: 0,
         })
       );
