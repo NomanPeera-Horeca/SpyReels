@@ -188,6 +188,13 @@ export function shouldRedirectApexPathToApp(
     return true;
   }
 
+  // Legacy /hooks alias: the app host sends it here (shouldRedirectAppPathToSite),
+  // so apex must keep it and 301 to /free-tools/viral-hooks. Sending it back to
+  // the app host made an endless redirect loop.
+  if (normalized === "/hooks" || normalized.startsWith("/hooks/")) {
+    return false;
+  }
+
   return isPrivateAppPath(normalized);
 }
 

@@ -46,6 +46,9 @@ describe("spyreelsOrigins", () => {
     expect(shouldRedirectApexPathToApp("/studio")).toBe(true);
     expect(shouldRedirectApexPathToApp("/viral-posts")).toBe(true);
     expect(shouldRedirectApexPathToApp("/api/telegram/webhook")).toBe(false);
+    // /hooks must not bounce between hosts forever: app → apex, apex keeps it.
+    expect(shouldRedirectAppPathToSite("/hooks")).toBe(true);
+    expect(shouldRedirectApexPathToApp("/hooks")).toBe(false);
     expect(shouldRedirectApexPathToApp("/api/stripe/webhook")).toBe(false);
     expect(shouldRedirectApexPathToApp("/api/trpc")).toBe(true);
     expect(
