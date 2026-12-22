@@ -42,7 +42,14 @@ import { checkUsageLimit, incrementUsage } from "./stripe/stripe-service";
 import { withAiFormattingRules } from "./utils/aiFormattingRules";
 import { normalizeCoachScriptPayload, parseLlmJson } from "./utils/parseLlmJson";
 import { parseCoachScriptSections } from "@shared/coachScriptSections";
-import { judgeAndImproveCoachScript } from "./coachScriptJudge";
+import {
+  invokeCoachScriptJudge,
+  judgeAndImproveCoachScript,
+  rewriteCoachScriptWithJudgeDirectives,
+  type CoachJudgeContext,
+} from "./coachScriptJudge";
+import type { CoachScriptJudgeScores } from "@shared/coachScriptJudge";
+import { coachBackgroundRewriteOn, coachRewriteIsBetter } from "@shared/coachSpeedFlags";
 import { buildCoachSectionsFromRemakeScript } from "@shared/remakeStudioImport";
 
 export type GeneratedCoachScript = {
@@ -263,32 +270,28 @@ export async function generateCoachScriptForWorkspace(args: {
 
   args.onPhase?.("quality_check");
   const judgeStarted = Date.now();
-  const judged = await judgeAndImproveCoachScript({
-    generated,
-    ctx: {
-      description: rawCreatorIdea,
-      niche: profile.niche,
-      targetAudience: profile.targetAudience,
-      brandDescription: profile.brandDescription,
-      clarifications: args.clarifications,
-    },
-    onRewrite: () => args.onPhase?.("quality_check"),
-  });
-  generated = judged.generated;
-  const afterJudge = validateCoachScriptConstraints(
-    spokenScriptFromGenerated(generated),
-    creatorConstraints
-  );
-  if (!afterJudge.ok) {
-    const judgedRepair = applyDeterministicConstraintRepairToGenerated(generated, creatorConstraints);
-    generated = judgedRepair.ok ? judgedRepair.generated : constrained.generated;
-    if (judgedRepair.ok) {
-      console.info("[CoachConstraints] judge_deterministic_fallback");
-    }
-  }
+  const judgeCtx: CoachJudgeContext = {
+    description: rawCreatorIdea,
+    niche: profile.niche,
+    targetAudience: profile.targetAudience,
+    brandDescription: profile.brandDescription,
+    clarifications: args.clarifications,
+  };
+  // COACH_BACKGROUND_REWRITE: one quality check now; any rewrite runs after the
+  // person has the script (see polishCoachScriptInBackground).
+  const backgroundRewrite = coachBackgroundRewriteOn();
+  const judged = backgroundRewrite
+    ? { generated, judge: await invokeCoachScriptJudge(judgeCtx, generated), regenCount: 0 }
+    : await judgeAndImproveCoachScript({
+        generated,
+        ctx: judgeCtx,
+        onRewrite: () => args.onPhase?.("quality_check"),
+      });
+  generated = keepCreatorConstraintsAfterJudge(judged.generated, constrained.generated, creatorConstraints);
   console.info("[CoachLatency] judge_ms", Date.now() - judgeStarted, {
     rewriteCount: judged.regenCount,
     verdictPass: judged.judge.verdictPass,
+    backgroundRewrite,
   });
   if (!coachScriptIsComplete(generated)) {
     throw new TRPCError({
@@ -299,7 +302,93 @@ export async function generateCoachScriptForWorkspace(args: {
 
   args.onPhase?.("production_notes");
 
-  const finalizedCandidate = await finalizeCoachGenerated(generated, scriptMode);
+  const rowShape = {
+    safeGenerated: constrained.generated,
+    creatorConstraints,
+    scriptMode,
+    funnelStage,
+    rawCreatorIdea,
+  };
+  const { fields } = await buildCoachScriptRowFields({
+    ...rowShape,
+    generated,
+    judge: judged.judge,
+    regenCount: judged.regenCount,
+  });
+
+  const insertResult = await db.insert(coachScripts).values({
+    userId: args.userId,
+    workspaceId: args.workspaceId,
+    planCardId: args.planCardId ?? null,
+    ...fields,
+  });
+
+  const scriptId = insertResult[0]?.insertId;
+  if (!scriptId) {
+    throw new TRPCError({ code: "INTERNAL_SERVER_ERROR", message: "Failed to save script" });
+  }
+
+  const [row] = await db.select().from(coachScripts).where(eq(coachScripts.id, scriptId)).limit(1);
+  if (!row) {
+    throw new TRPCError({ code: "INTERNAL_SERVER_ERROR", message: "Failed to load script" });
+  }
+
+  if (!args.skipUsageCheck) {
+    await incrementUsage(args.userId, "recreateCount");
+  }
+  if (backgroundRewrite && !judged.judge.verdictPass) {
+    void polishCoachScriptInBackground({
+      ...rowShape,
+      scriptId,
+      saved: {
+        title: fields.title,
+        hook: fields.hook,
+        body: fields.body,
+        callToAction: fields.callToAction,
+      },
+      generated,
+      judge: judged.judge,
+      ctx: judgeCtx,
+    });
+  }
+  return mapCoachScriptRow(row);
+}
+
+type CoachScriptRowShape = {
+  safeGenerated: Record<string, unknown>;
+  creatorConstraints: ReturnType<typeof extractCoachCreatorConstraints>;
+  scriptMode: CoachScriptMode;
+  funnelStage: string | null;
+  rawCreatorIdea: string;
+};
+
+/** After the judge or a rewrite: keep the creator's stated facts, or fall back to the safe draft. */
+function keepCreatorConstraintsAfterJudge(
+  candidate: Record<string, unknown>,
+  safe: Record<string, unknown>,
+  creatorConstraints: CoachScriptRowShape["creatorConstraints"]
+): Record<string, unknown> {
+  const check = validateCoachScriptConstraints(spokenScriptFromGenerated(candidate), creatorConstraints);
+  if (check.ok) return candidate;
+  const repair = applyDeterministicConstraintRepairToGenerated(candidate, creatorConstraints);
+  if (repair.ok) {
+    console.info("[CoachConstraints] judge_deterministic_fallback");
+    return repair.generated;
+  }
+  return safe;
+}
+
+/** Length check, constraint check, and the saved column values for a finished script. */
+async function buildCoachScriptRowFields(
+  args: CoachScriptRowShape & {
+    generated: Record<string, unknown>;
+    judge: CoachScriptJudgeScores;
+    regenCount: number;
+  }
+) {
+  const { creatorConstraints, scriptMode, funnelStage, rawCreatorIdea } = args;
+  let reverted = false;
+  const finalizedCandidate = await finalizeCoachGenerated(args.generated, scriptMode);
   const finalizedSpoken = spokenScriptFromGenerated({
     ...finalizedCandidate.generated,
     hook: finalizedCandidate.hook,
@@ -344,13 +433,14 @@ export async function generateCoachScriptForWorkspace(args: {
           };
         })()
       : (() => {
-          const safeSections = sectionsFromGenerated(constrained.generated);
-          const safeHook = String(constrained.generated.hook ?? "");
+          reverted = true;
+          const safeSections = sectionsFromGenerated(args.safeGenerated);
+          const safeHook = String(args.safeGenerated.hook ?? "");
           console.info("[CoachConstraints] finalize_reverted", {
             codes: finalizedCheck.violations.map((item) => item.code),
           });
           return {
-            generated: constrained.generated,
+            generated: args.safeGenerated,
             sections: safeSections,
             hook: safeHook,
             estimatedDuration: durationLabelFromWordCount(
@@ -378,21 +468,18 @@ export async function generateCoachScriptForWorkspace(args: {
     hookType: hookTypeRaw || undefined,
     sourceDescription: rawCreatorIdea.trim().slice(0, 2000),
     coachJudge: {
-      overallScore: judged.judge.overallScore,
-      hookEffectiveness: judged.judge.hookEffectiveness,
-      viewerSense: judged.judge.viewerSense,
-      nicheFit: judged.judge.nicheFit,
-      skipRatePrediction: judged.judge.skipRatePrediction,
-      ctaQuality: judged.judge.ctaQuality,
-      verdictPass: judged.judge.verdictPass,
-      regenCount: judged.regenCount,
+      overallScore: args.judge.overallScore,
+      hookEffectiveness: args.judge.hookEffectiveness,
+      viewerSense: args.judge.viewerSense,
+      nicheFit: args.judge.nicheFit,
+      skipRatePrediction: args.judge.skipRatePrediction,
+      ctaQuality: args.judge.ctaQuality,
+      verdictPass: args.judge.verdictPass,
+      regenCount: args.regenCount,
     },
   });
 
-  const insertResult = await db.insert(coachScripts).values({
-    userId: args.userId,
-    workspaceId: args.workspaceId,
-    planCardId: args.planCardId ?? null,
+  const fields = {
     title: String(finalGenerated.title ?? "Untitled script").slice(0, 256),
     hook,
     body: bodyCombined,
@@ -404,22 +491,76 @@ export async function generateCoachScriptForWorkspace(args: {
     contentFormat: finalGenerated.contentFormat ? String(finalGenerated.contentFormat).slice(0, 64) : null,
     formatLabel: finalGenerated.formatLabel ? String(finalGenerated.formatLabel).slice(0, 128) : null,
     productionNotes: coachPayload,
-  });
+  };
+  return { fields, reverted };
+}
 
-  const scriptId = insertResult[0]?.insertId;
-  if (!scriptId) {
-    throw new TRPCError({ code: "INTERNAL_SERVER_ERROR", message: "Failed to save script" });
+/**
+ * COACH_BACKGROUND_REWRITE: the person already has the first draft. Rewrite it
+ * once with the judge's notes, judge again, and replace the saved copy only if
+ * the rewrite is clearly better and the person has not edited the script.
+ * Never throws; the first draft stays if anything fails.
+ */
+async function polishCoachScriptInBackground(
+  args: CoachScriptRowShape & {
+    scriptId: number;
+    saved: { title: string; hook: string; body: string; callToAction: string };
+    generated: Record<string, unknown>;
+    judge: CoachScriptJudgeScores;
+    ctx: CoachJudgeContext;
   }
+): Promise<void> {
+  const started = Date.now();
+  const log = (outcome: string, extra: Record<string, unknown> = {}) =>
+    console.info("[CoachLatency] background_rewrite", {
+      scriptId: args.scriptId,
+      ms: Date.now() - started,
+      outcome,
+      beforeOverall: args.judge.overallScore,
+      beforeSense: args.judge.viewerSense,
+      ...extra,
+    });
+  try {
+    const rewritten = await rewriteCoachScriptWithJudgeDirectives({
+      generated: args.generated,
+      ctx: args.ctx,
+      rewriteDirectives: args.judge.rewriteDirectives,
+      criticalIssues: args.judge.criticalIssues,
+    });
+    if (!coachScriptIsComplete(rewritten)) return log("incomplete");
+    const candidate = keepCreatorConstraintsAfterJudge(rewritten, args.generated, args.creatorConstraints);
+    if (candidate === args.generated) return log("constraints_broken");
+    const after = await invokeCoachScriptJudge(args.ctx, candidate);
+    const scores = { afterOverall: after.overallScore, afterSense: after.viewerSense, afterPass: after.verdictPass };
+    if (!coachRewriteIsBetter(args.judge, after)) return log("kept_draft", scores);
 
-  const [row] = await db.select().from(coachScripts).where(eq(coachScripts.id, scriptId)).limit(1);
-  if (!row) {
-    throw new TRPCError({ code: "INTERNAL_SERVER_ERROR", message: "Failed to load script" });
-  }
+    const { fields, reverted } = await buildCoachScriptRowFields({
+      ...args,
+      generated: candidate,
+      judge: after,
+      regenCount: 1,
+    });
+    if (reverted) return log("finalize_reverted", scores);
 
-  if (!args.skipUsageCheck) {
-    await incrementUsage(args.userId, "recreateCount");
+    const db = await getDb();
+    if (!db) return log("no_db", scores);
+    const result = await db
+      .update(coachScripts)
+      .set(fields)
+      .where(
+        and(
+          eq(coachScripts.id, args.scriptId),
+          eq(coachScripts.title, args.saved.title),
+          eq(coachScripts.hook, args.saved.hook),
+          eq(coachScripts.body, args.saved.body),
+          eq(coachScripts.callToAction, args.saved.callToAction)
+        )
+      );
+    const swapped = Number((result as unknown as Array<{ affectedRows?: number }>)[0]?.affectedRows ?? 0) > 0;
+    log(swapped ? "replaced" : "edited_by_person", scores);
+  } catch (err) {
+    log("error", { error: err instanceof Error ? err.message : String(err) });
   }
-  return mapCoachScriptRow(row);
 }
 
 function pickCoachString(obj: Record<string, unknown>, ...keys: string[]): string {

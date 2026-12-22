@@ -1,8 +1,10 @@
 import { TRPCError } from "@trpc/server";
 import {
   buildCoachStrategyDirectionsPrompt,
+  buildCoachStrategyOneCallPrompt,
   buildCoachStrategySelectionPrompt,
   parseCoachStrategyDraft,
+  parseCoachStrategyOneCall,
   parseCoachStrategySelection,
   type CoachStrategyDraft,
   type SelectedCoachStrategy,
@@ -104,4 +106,52 @@ export async function selectCoachStrategy(args: {
   });
 
   return selection;
+}
+
+/**
+ * COACH_STRATEGY_ONE_CALL: directions and selection in one request. Returns
+ * null (never throws for a bad answer) so the caller can fall back to the
+ * two-call path.
+ */
+export async function planCoachStrategyOneCall(args: {
+  rawIdea: string;
+  niche: string;
+  targetAudience: string;
+  brandDescription?: string | null;
+  clarifications?: Array<{ question: string; answer: string }>;
+  audienceResearchBlock?: string;
+  researchGroundingBlock?: string;
+}): Promise<{ draft: CoachStrategyDraft; selection: SelectedCoachStrategy } | null> {
+  try {
+    const response = await invokeLLM({
+      messages: [
+        {
+          role: "system",
+          content: withAiFormattingRules(
+            "You are a senior short-form content strategist, then an independent creative strategy judge. Work at strategy level only. Return valid JSON only."
+          ),
+        },
+        { role: "user", content: buildCoachStrategyOneCallPrompt(args) },
+      ],
+      temperature: 0.7,
+      maxTokens: 3600,
+      response_format: { type: "json_object" },
+    });
+
+    const raw = String(response.choices[0]?.message?.content ?? "{}");
+    const parsed = parseCoachStrategyOneCall(parseLlmJson<Record<string, unknown> | null>(raw, null));
+    console.info("[CoachLatency] strategy_one_call", {
+      promptTokens: response.usage?.prompt_tokens ?? null,
+      completionTokens: response.usage?.completion_tokens ?? null,
+      outputChars: raw.length,
+      ok: Boolean(parsed),
+    });
+    if (!parsed) {
+      console.warn("[CoachStrategy] incomplete one-call payload; falling back", raw.slice(0, 900));
+    }
+    return parsed;
+  } catch (err) {
+    console.warn("[CoachStrategy] one-call planner failed; falling back", err);
+    return null;
+  }
 }
