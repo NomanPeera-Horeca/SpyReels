@@ -8,6 +8,7 @@ import {
   meterScrapeCreatorsResponse,
 } from "./scrapeCreatorsMeter";
 import { MIN_SPY_DISPLAY_REELS } from "@shared/spyReelsLimits";
+import { quietAccountEarlyStopOn, shouldStopQuietAccount } from "@shared/funnelFixFlags";
 import { normalizeInstagramHandle } from "@shared/instagramHandle";
 import { parseInstagramReelShortcode } from "./instagramUrl";
 import {
@@ -1602,6 +1603,17 @@ export async function scrapeReels(
     ) {
       hasMore = false;
       stoppedReason = "in-window window exhausted with minimum sample met";
+    } else if (
+      shouldStopQuietAccount({
+        enabled: quietAccountEarlyStopOn(),
+        inWindowCount: inWindowReels.length,
+        consecutiveInWindowEmptyPages,
+        collectedCount: combinedCount(),
+        minDisplay: MIN_SPY_DISPLAY_REELS,
+      })
+    ) {
+      hasMore = false;
+      stoppedReason = "no posts in window, minimum sample met";
     } else {
       maxId = page.maxId;
     }

@@ -1,4 +1,5 @@
 import { TRPCError } from "@trpc/server";
+import { scriptWithoutProfileOn } from "@shared/funnelFixFlags";
 import { resolveContentCategory } from "@shared/personalization/contentTaxonomy";
 import { resolvePrimaryNicheSlug } from "@shared/primaryNiche";
 import { formatReelTaxonomyLabel } from "@shared/reelNiches";
@@ -61,8 +62,11 @@ async function getCreatorCoachProfileBase(
       onboardingCompletedAt: state.onboardingCompletedAt ?? null,
       onboardingSkippedAt: state.onboardingSkippedAt ?? null,
     });
-    if (personal) {
-      if (!personal.resolution.hasEnoughToPlan) throw profileIncomplete();
+    if (personal && !personal.resolution.hasEnoughToPlan && !scriptWithoutProfileOn()) {
+      throw profileIncomplete();
+    }
+    // Not enough confirmed profile (switch on): fall through to the defaults below.
+    if (personal?.resolution.hasEnoughToPlan) {
       const p = personal.resolution.profile;
       // Keep the taxonomy slug exactly as before (audience research and pools key on it).
       const stored = await loadActiveNichePayload(userId);
@@ -91,7 +95,14 @@ async function getCreatorCoachProfileBase(
   const targetAudience = state.targetAudience?.trim() || "General audience";
   const brandDescription = state.businessDescription?.trim() || null;
 
-  if (!brandDescription && !state.onboardingCompletedAt && !state.onboardingSkippedAt) {
+  // SCRIPT_WITHOUT_PROFILE: someone who arrived from a free tool and never saw
+  // onboarding gets a script from the defaults above instead of a dead end.
+  if (
+    !brandDescription &&
+    !state.onboardingCompletedAt &&
+    !state.onboardingSkippedAt &&
+    !scriptWithoutProfileOn()
+  ) {
     throw profileIncomplete();
   }
 

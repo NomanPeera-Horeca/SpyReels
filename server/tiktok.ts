@@ -8,6 +8,7 @@ import {
   meterScrapeCreatorsResponse,
 } from "./scrapeCreatorsMeter";
 import { MIN_SPY_DISPLAY_REELS } from "@shared/spyReelsLimits";
+import { quietAccountEarlyStopOn, shouldStopQuietAccount } from "@shared/funnelFixFlags";
 import {
   attemptTimeoutMs,
   budgetExpiredOrTight,
@@ -906,6 +907,18 @@ export async function scrapeTikTokVideos(
     ) {
       hasMore = false;
       stoppedReason = "in-window window exhausted with minimum sample met";
+    } else if (
+      sinceDate &&
+      shouldStopQuietAccount({
+        enabled: quietAccountEarlyStopOn(),
+        inWindowCount: inWindowVideos.length,
+        consecutiveInWindowEmptyPages,
+        collectedCount: combinedCount(),
+        minDisplay: MIN_SPY_DISPLAY_REELS,
+      })
+    ) {
+      hasMore = false;
+      stoppedReason = "no posts in window, minimum sample met";
     } else {
       seenCursors.add(page.nextCursor);
       maxCursor = page.nextCursor;
