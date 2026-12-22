@@ -7,7 +7,12 @@ import {
 } from "@shared/coachAgentProgress";
 import { formatAudienceSignalsForPrompt } from "@shared/audienceResearch";
 import { markCreatorIdeaGroundTruth } from "@shared/coachIdeaGroundTruth";
-import { formatSelectedCoachStrategy } from "@shared/coachStrategy";
+import {
+  formatSelectedCoachStrategy,
+  type CoachStrategyDraft,
+  type SelectedCoachStrategy,
+} from "@shared/coachStrategy";
+import { coachStrategyOneCallOn } from "@shared/coachSpeedFlags";
 import { getOrFetchAudienceSignals } from "./audienceResearch/service";
 import {
   completeAgentProgress,
@@ -25,6 +30,7 @@ import {
 } from "./studioResearchGrounding";
 import {
   developCoachStrategyDirections,
+  planCoachStrategyOneCall,
   selectCoachStrategy,
 } from "./coachStrategyPlanner";
 
@@ -108,8 +114,7 @@ export async function generateCoachScriptWithProgress(args: {
     console.info("[CoachLatency] research_parallel", { ms: Date.now() - researchStarted });
 
     setCoachStep(args.userId, "find_viral", "research_grounding");
-    const plannerStarted = Date.now();
-    const strategyDraft = await developCoachStrategyDirections({
+    const strategyArgs = {
       rawIdea: args.description,
       niche: profile.niche,
       targetAudience: profile.targetAudience,
@@ -117,16 +122,32 @@ export async function generateCoachScriptWithProgress(args: {
       clarifications: args.clarifications,
       audienceResearchBlock,
       researchGroundingBlock,
-    });
-    console.info("[CoachLatency] strategy_directions_ms", Date.now() - plannerStarted);
+    };
+    let strategyDraft: CoachStrategyDraft | null = null;
+    let selectedStrategy: SelectedCoachStrategy | null = null;
+    if (coachStrategyOneCallOn()) {
+      const oneCallStarted = Date.now();
+      const planned = await planCoachStrategyOneCall(strategyArgs);
+      console.info("[CoachLatency] strategy_one_call_ms", Date.now() - oneCallStarted);
+      if (planned) {
+        strategyDraft = planned.draft;
+        selectedStrategy = planned.selection;
+        setCoachStep(args.userId, "hook_angle", "find_viral");
+      }
+    }
+    if (!strategyDraft || !selectedStrategy) {
+      const plannerStarted = Date.now();
+      strategyDraft = await developCoachStrategyDirections(strategyArgs);
+      console.info("[CoachLatency] strategy_directions_ms", Date.now() - plannerStarted);
 
-    setCoachStep(args.userId, "hook_angle", "find_viral");
-    const selectorStarted = Date.now();
-    const selectedStrategy = await selectCoachStrategy({
-      rawIdea: args.description,
-      draft: strategyDraft,
-    });
-    console.info("[CoachLatency] strategy_selector_ms", Date.now() - selectorStarted);
+      setCoachStep(args.userId, "hook_angle", "find_viral");
+      const selectorStarted = Date.now();
+      selectedStrategy = await selectCoachStrategy({
+        rawIdea: args.description,
+        draft: strategyDraft,
+      });
+      console.info("[CoachLatency] strategy_selector_ms", Date.now() - selectorStarted);
+    }
     const strategyBlock = formatSelectedCoachStrategy(strategyDraft, selectedStrategy);
 
     const script = await generateCoachScriptForWorkspace({

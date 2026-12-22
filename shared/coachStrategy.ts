@@ -284,3 +284,42 @@ Writer rules:
 - The original creator idea remains ground truth. If this strategy conflicts with the creator's explicit instruction, the creator instruction wins.
 - Strategy controls framing and narrative. It does not authorize invented facts, claims, or personal details.`;
 }
+
+/**
+ * One-call planner (COACH_STRATEGY_ONE_CALL): the directions prompt and the
+ * selection rubric in a single request. Same rules, same output fields.
+ */
+export function buildCoachStrategyOneCallPrompt(args: {
+  rawIdea: string;
+  niche: string;
+  targetAudience: string;
+  brandDescription?: string | null;
+  clarifications?: Array<{ question: string; answer: string }>;
+  audienceResearchBlock?: string;
+  researchGroundingBlock?: string;
+}): string {
+  const directionsPrompt = buildCoachStrategyDirectionsPrompt(args);
+  const jsonStart = directionsPrompt.lastIndexOf("\n\nJSON only:");
+  const rules = jsonStart >= 0 ? directionsPrompt.slice(0, jsonStart) : directionsPrompt;
+
+  return `${rules}
+
+THEN, AS AN INDEPENDENT JUDGE: compare ALL THREE directions. Pick the one that best obeys the creator and has the strongest creative potential. Intent fidelity is the hard gate. A clever off-topic direction must lose. Do not write the script.
+Score each 1-10: intentFidelity, hookPotential, viewerClarity, originality, overall.
+Then develop the winner just enough for the writer: 2-sentence developedAngle, 1-sentence hookDirection, 3 short narrativePlan beats.
+
+JSON only:
+{"intentSummary":"one sentence of actual creator intent","creatorConstraints":["non-negotiable facts or exclusions"],"directions":[{"id":"A","angle":"1 sentence","viewerPromise":"1 sentence","hookDirection":"tension type, not a finished hook","narrativeShape":"open to payoff in one sentence","whyItCouldWin":"1 sentence"},{"id":"B","angle":"...","viewerPromise":"...","hookDirection":"...","narrativeShape":"...","whyItCouldWin":"..."},{"id":"C","angle":"...","viewerPromise":"...","hookDirection":"...","narrativeShape":"...","whyItCouldWin":"..."}],"selection":{"scores":[{"id":"A","intentFidelity":1,"hookPotential":1,"viewerClarity":1,"originality":1,"overall":1},{"id":"B","intentFidelity":1,"hookPotential":1,"viewerClarity":1,"originality":1,"overall":1},{"id":"C","intentFidelity":1,"hookPotential":1,"viewerClarity":1,"originality":1,"overall":1}],"selectedId":"A","selectionReason":"1-2 sentences","developedAngle":"2 sentences","hookDirection":"1 sentence, not spoken copy","narrativePlan":["open","proof","payoff"],"mustPreserve":["creator constraints"]}}`;
+}
+
+/** Parses the one-call answer; null when either half is incomplete. */
+export function parseCoachStrategyOneCall(
+  value: unknown
+): { draft: CoachStrategyDraft; selection: SelectedCoachStrategy } | null {
+  const draft = parseCoachStrategyDraft(value);
+  if (!draft) return null;
+  const root = asRecord(value);
+  const selection = parseCoachStrategySelection(root?.selection, draft.directions);
+  if (!selection) return null;
+  return { draft, selection };
+}
