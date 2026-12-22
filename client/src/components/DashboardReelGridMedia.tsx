@@ -8,6 +8,8 @@ import { needsVideoUrlRefresh } from "@shared/mediaUrl";
 import { trpc } from "@/lib/trpc";
 import { formatVideoPreviewError } from "@/lib/videoPreviewError";
 import { lightboxMediaPhase } from "@/lib/lightboxA11y";
+import { useFunnelFlags } from "@/lib/funnelFlags";
+import { PREVIEW_START_TIMEOUT_MS, startPreviewElement } from "@/lib/previewPlayStart";
 import {
   PlaybackSession,
   playbackResultIsCurrent,
@@ -88,6 +90,10 @@ export function DashboardReelGridMedia({
 }) {
   const lightboxOnly = surface === "lightbox";
   const posthog = usePostHog();
+  const { previewPlayIosFix } = useFunnelFlags();
+  /** PREVIEW_PLAY_IOS_FIX: one outcome (success / failure / timeout) per play attempt. */
+  const playAttemptRef = useRef(0);
+  const reportedAttemptRef = useRef(-1);
   const [playingLocal, setPlayingLocal] = useState(false);
   const [thumbFailed, setThumbFailed] = useState(false);
   const [resolvedSrc, setResolvedSrc] = useState(() => (videoUrl ?? "").trim());
@@ -208,6 +214,27 @@ export function DashboardReelGridMedia({
     if (userPausedRef.current) return;
     const v = enlarged ? enlargedVideoRef.current : videoRef.current;
     if (!v || v.paused === false) return;
+    if (previewPlayIosFix) {
+      const attempt = playAttemptRef.current;
+      void startPreviewElement(v).then((outcome) => {
+        if (attempt !== playAttemptRef.current || reportedAttemptRef.current === attempt) return;
+        reportedAttemptRef.current = attempt;
+        if (outcome.ok) {
+          capturePreviewEvent("reel_preview_play_success", { started_muted: outcome.muted, ios_fix: true });
+          return;
+        }
+        capturePreviewEvent("reel_preview_play_failed", {
+          reason: outcome.reason,
+          error_name: outcome.errorName,
+          ios_fix: true,
+        });
+        // Lightbox keeps its controls: the viewer's own tap there can still start it.
+        if (lightboxOnly) return;
+        setVideoFailed(true);
+        setPlaying(false);
+      });
+      return;
+    }
     const p = v.play();
     void p
       .then(() => {
@@ -219,7 +246,7 @@ export function DashboardReelGridMedia({
         setVideoFailed(true);
         setPlaying(false);
       });
-  }, [capturePreviewEvent, lightboxOnly, setPlaying, enlarged]);
+  }, [capturePreviewEvent, lightboxOnly, setPlaying, enlarged, previewPlayIosFix]);
 
   const reportRefreshFailure = useCallback(
     (err: unknown) => {
@@ -236,6 +263,7 @@ export function DashboardReelGridMedia({
     const session = sessionRef.current;
     if (!session) return;
     if (source === "user") mediaErrorRetryRef.current = false;
+    playAttemptRef.current += 1;
     setVideoFailed(false);
     userPausedRef.current = false;
     setIsPreparing(true);
@@ -315,6 +343,32 @@ export function DashboardReelGridMedia({
     autoStartedRef.current = true;
     void startPlayback();
   }, [shouldAutoStart, startPlayback]);
+
+  // PREVIEW_PLAY_IOS_FIX: start the element as soon as it mounts (iOS loads
+  // nothing until play() is called, so waiting for loadeddata never ends), and
+  // call it failed if it still has not started after a few seconds.
+  const previewMounted = lightboxOnly
+    ? Boolean(resolvedSrc) && playbackSettled && !videoFailed
+    : playing && Boolean(resolvedSrc) && !videoFailed && !enlarged;
+  useEffect(() => {
+    if (!previewPlayIosFix || !previewMounted) return;
+    tryPlay();
+    const attempt = playAttemptRef.current;
+    const timer = window.setTimeout(() => {
+      if (attempt !== playAttemptRef.current || reportedAttemptRef.current === attempt) return;
+      if (userPausedRef.current) return;
+      reportedAttemptRef.current = attempt;
+      capturePreviewEvent("reel_preview_play_failed", { reason: "no_start_timeout", ios_fix: true });
+      setVideoFailed(true);
+      setPlaybackSettled(true);
+      if (!lightboxOnly) {
+        setPlaying(false);
+        toast.error("Preview failed. Tap to try again.");
+      }
+    }, PREVIEW_START_TIMEOUT_MS);
+    return () => window.clearTimeout(timer);
+    // tryPlay is re-created with `enlarged`; this effect only runs for the mounted element.
+  }, [previewPlayIosFix, previewMounted, resolvedSrc]);
 
   const openEnlarged = useCallback(() => {
     const inline = videoRef.current;
@@ -535,6 +589,8 @@ export function DashboardReelGridMedia({
             onPointerDown={rememberPausedState}
             onClick={togglePlayOnClick}
             onLoadedData={lightboxOnly ? handleVideoLoadedData : undefined}
+            onLoadedMetadata={lightboxOnly && previewPlayIosFix ? handleVideoLoadedData : undefined}
+            onCanPlay={lightboxOnly && previewPlayIosFix ? handleVideoLoadedData : undefined}
             onPause={handleVideoPause}
             onPlay={handleVideoPlay}
             onError={handleVideoError}
@@ -560,11 +616,13 @@ export function DashboardReelGridMedia({
             controlsList="nofullscreen"
             disablePictureInPicture
             loop={false}
-            preload="metadata"
+            preload={previewPlayIosFix ? "auto" : "metadata"}
             className="sr-video-no-fullscreen absolute inset-0 h-full w-full object-cover"
             onPointerDown={rememberPausedState}
             onClick={togglePlayOnClick}
             onLoadedData={handleVideoLoadedData}
+            onLoadedMetadata={previewPlayIosFix ? handleVideoLoadedData : undefined}
+            onCanPlay={previewPlayIosFix ? handleVideoLoadedData : undefined}
             onPause={handleVideoPause}
             onPlay={handleVideoPlay}
             onError={handleVideoError}

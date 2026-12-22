@@ -57,6 +57,8 @@ import {
 import TikTokResearch from "@/pages/TikTokResearch";
 import YouTubeResearch from "@/pages/YouTubeResearch";
 import { clearResearchPendingHandle, peekResearchPendingHandle } from "@/lib/researchPendingHandle";
+import { defaultResearchPlatform, readEntryPlatform, rememberEntryPlatform } from "@/lib/entryPlatform";
+import { useFunnelFlags } from "@/lib/funnelFlags";
 import { parseResearchIntent } from "@shared/researchIntent";
 import { defaultExploreNicheSlug } from "@shared/exploreNicheDefault";
 
@@ -140,9 +142,16 @@ export default function Home() {
     return Number.isFinite(parsed) && parsed > 0 ? parsed : undefined;
   }, [search]);
 
+  // RESEARCH_PLATFORM_CARRY: open on the platform the person came in for when
+  // nothing else picks one (no ?platform= link, no creator handed over).
+  const { researchPlatformCarry } = useFunnelFlags();
+  const entryDefaultAppliedRef = useRef(false);
+  /** Set when a creator was handed over (link or remembered); that platform wins. */
+  const handoffAppliedRef = useRef(false);
   useEffect(() => {
     const params = new URLSearchParams(search);
     const platformParam = params.get("platform");
+    rememberEntryPlatform(search);
     if (platformParam === "tiktok") {
       setPlatform("tiktok");
     } else if (platformParam === "youtube") {
@@ -158,6 +167,7 @@ export default function Home() {
     const { handle: pending, autostart, platform: pendingPlatform } = peekResearchPendingHandle();
     const selected = intent?.handle ?? pending;
     if (!selected) return;
+    handoffAppliedRef.current = true;
     const selectedPlatform = intent?.platform ?? pendingPlatform;
     const willAutostart = intent?.autostart ?? autostart;
     posthog?.capture("research_handoff_resumed", {
@@ -182,6 +192,25 @@ export default function Home() {
       window.history.replaceState(window.history.state, "", url.toString());
     }
   }, []);
+
+  useEffect(() => {
+    if (!researchPlatformCarry || entryDefaultAppliedRef.current) return;
+    entryDefaultAppliedRef.current = true;
+    if (handoffAppliedRef.current) return;
+    const params = new URLSearchParams(search);
+    const pending = peekResearchPendingHandle();
+    const next = defaultResearchPlatform({
+      urlPlatform: params.get("platform"),
+      handoffPlatform: pending.handle ? pending.platform : null,
+      entryPlatform: readEntryPlatform(),
+      carryOn: true,
+    });
+    if (!params.get("platform") && !pending.handle && next !== "instagram") {
+      setPlatform(next);
+      posthog?.capture("research_platform_carried", { platform: next });
+    }
+    // Runs once, when the switch is known.
+  }, [researchPlatformCarry]);
 
   // Debounce handle input - only query after 800ms of no typing and min 2 chars
   useEffect(() => {

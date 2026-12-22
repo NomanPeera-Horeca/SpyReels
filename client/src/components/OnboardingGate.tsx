@@ -10,6 +10,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useLocation } from "wouter";
 import { parseResearchIntent } from "@shared/researchIntent";
 import { stashResearchHandleForAfterAuth } from "@/lib/researchPendingHandle";
+import { rememberEntryPlatform } from "@/lib/entryPlatform";
 import { deferOnboardingNow } from "@/lib/creatorFirst";
 import { useExperienceAccess } from "@/lib/experienceAccess";
 import { noteSavedProgress, PAGE_LOADED_AT, useFirstVisitFlag } from "@/lib/firstVisit";
@@ -264,6 +265,8 @@ export default function OnboardingGate({
     }
     const intent = parseResearchIntent(window.location.search);
     if (intent) stashResearchHandleForAfterAuth(intent.handle, intent.autostart, intent.platform);
+    // Onboarding drops the link; keep the platform it asked for (RESEARCH_PLATFORM_CARRY reads it).
+    rememberEntryPlatform(window.location.search);
     setLocation("/onboarding", { replace: true });
   }, [guide, location, setLocation]);
 

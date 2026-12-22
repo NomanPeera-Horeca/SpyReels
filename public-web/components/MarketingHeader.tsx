@@ -1,6 +1,8 @@
 "use client";
 
 import { useEffect, useRef } from "react";
+import { usePathname } from "next/navigation";
+import { researchPlatformCarryBuildFlag, signupHrefForPath } from "../lib/signupHref";
 import { DarkButton } from "./DarkButton";
 import { MarketingIconClose, MarketingIconMenu } from "./MarketingIcons";
 import {
@@ -105,6 +107,10 @@ function MenuPanel({ menu }: { menu: NavMenu }) {
  */
 export function MarketingHeader() {
   const rootRef = useRef<HTMLElement>(null);
+  const pathname = usePathname();
+  const signupHref = researchPlatformCarryBuildFlag()
+    ? signupHrefForPath(pathname, true)
+    : SIGNUP_HREF;
 
   useEffect(() => {
     const navInner = rootRef.current?.querySelector<HTMLElement>("#nav-inner");
@@ -260,7 +266,7 @@ export function MarketingHeader() {
           <a className="btn btn-ghost" href={LOGIN_HREF}>
             Log in
           </a>
-          <DarkButton href={SIGNUP_HREF} data-marketing-dark-button="start-free">
+          <DarkButton href={signupHref} data-marketing-dark-button="start-free">
             Start free
           </DarkButton>
         </div>
